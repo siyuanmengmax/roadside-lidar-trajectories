@@ -71,7 +71,7 @@ def load_background(path, max_points=150000):
 def find_background_h5(h5_path):
     """按目录约定找背景源，优先级：
     旧流程全量h5 > 本对的npy缓存 bin/backgrounds/<name>.npy > 当天的底图 <day>/background.npy
-    （bin/day2/pretrained/xxx.h5 -> bin/day2/background.npy，当天所有pcap对共用一张）
+    （bin/2025-09-18/pretrained/xxx.h5 -> bin/2025-09-18/background.npy，当天所有pcap对共用一张）
     """
     marker = os.sep + 'pretrained' + os.sep
     if marker not in h5_path:

@@ -65,7 +65,7 @@ def find_background_h5(path):
     """按目录约定找背景源，优先级：
     旧流程全量h5 > 本对的npy缓存 bin/backgrounds/<name>.npy > 当天的底图 <day>/background.npy
 
-    当天底图：pcap对在 bin/day2/pretrained/ 下时，找 bin/day2/background.npy。
+    当天底图：pcap对在 bin/2025-09-18/pretrained/ 下时，找 bin/2025-09-18/background.npy。
     同一天雷达位置不变、配准矩阵相同，一张底图可以给当天所有pcap对共用。
     """
     if not path:
