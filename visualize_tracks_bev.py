@@ -20,6 +20,8 @@ from matplotlib.patches import Polygon
 from tqdm import tqdm
 import cv2
 
+from src.utils.layout import day_background_path, stage_output_dir, detections_h5_for_tracks
+
 CLASS_NAMES = ['person', 'bicycle', 'small vehicle', 'large vehicle', 'other']
 # 白底上要够深才看得清（原来黑底用的亮黄/亮绿在白底上几乎看不见）
 CLASS_COLORS = {
@@ -62,30 +64,8 @@ def load_background(path, max_points=150000):
 
 
 def find_background_h5(path):
-    """按目录约定找背景源，优先级：
-    旧流程全量h5 > 本对的npy缓存 bin/backgrounds/<name>.npy > 当天的底图 <day>/background.npy
-
-    当天底图：pcap对在 bin/2025-09-18/pretrained/ 下时，找 bin/2025-09-18/background.npy。
-    同一天雷达位置不变、配准矩阵相同，一张底图可以给当天所有pcap对共用。
-    """
-    if not path:
-        return None
-    marker = os.sep + 'pretrained' + os.sep
-    if marker not in path:
-        return None
-    base = os.path.splitext(os.path.basename(path))[0].replace('_tracks', '')
-
-    old_flow = path.replace(marker, os.sep + 'pipeline' + os.sep)
-    old_flow = os.path.join(os.path.dirname(old_flow), base + '.h5')
-    if os.path.exists(old_flow):
-        return old_flow
-
-    npy_cache = os.path.join('bin/backgrounds', base + '.npy')
-    if os.path.exists(npy_cache):
-        return npy_cache
-
-    day_bg = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(path))), 'background.npy')
-    return day_bg if os.path.exists(day_bg) else None
+    """当天底图：output/<日期>/{detections,tracks}/<文件> -> output/<日期>/background.npy"""
+    return day_background_path(path)
 
 
 def main(args):
@@ -118,7 +98,12 @@ def main(args):
     grouped = {f: g for f, g in tracks.groupby('frame_id')}
     trails = defaultdict(list)
 
-    output = args.output or args.tracks_csv.replace('_tracks.csv', '_tracks_bev.mp4')
+    if args.output:
+        output = args.output
+    else:
+        out_dir = stage_output_dir(args.tracks_csv, 'videos')
+        os.makedirs(out_dir, exist_ok=True)
+        output = os.path.join(out_dir, os.path.basename(args.tracks_csv).replace('_tracks.csv', '_tracks_bev.mp4'))
     writer = None
 
     for fid in tqdm(frame_ids, desc="渲染"):
@@ -193,10 +178,11 @@ def main(args):
 if __name__ == "__main__":
     p = argparse.ArgumentParser(description="跟踪结果BEV视频")
     p.add_argument("--tracks_csv", required=True)
-    p.add_argument("--input_h5", default=None, help="检测h5，用于叠加框内点")
+    p.add_argument("--input_h5", default=None,
+                   help="检测h5，用于叠加框内点。不给时自动用同一天 detections/ 里的同名h5")
     p.add_argument("--background", "--background_h5", dest="background", default=None,
                    help="背景底图：extract_background.py 生成的 .npy（推荐当天的 "
-                        "bin/<day>/background.npy），或旧流程h5。不传时按目录约定自动探测")
+                        "output/<day>/background.npy），或旧流程h5。不传时按目录约定自动探测")
     p.add_argument("--background_color", default='#8c8c8c', help="底图点云颜色（灰）")
     p.add_argument("--background_point_size", type=float, default=0.9)
     p.add_argument("--no_background", action='store_true', help="禁用背景底图（含自动探测）")
@@ -211,4 +197,7 @@ if __name__ == "__main__":
     p.add_argument("--x_max", type=float, default=55)
     p.add_argument("--y_min", type=float, default=-55)
     p.add_argument("--y_max", type=float, default=55)
-    main(p.parse_args())
+    args = p.parse_args()
+    if not args.input_h5:
+        args.input_h5 = detections_h5_for_tracks(args.tracks_csv)
+    main(args)

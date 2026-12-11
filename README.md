@@ -55,8 +55,8 @@ at import time, so OpenPCDet itself needs no changes.
 ## Quick start
 
 Each recording day gets its own directories named by date: pcap files from the two
-LiDARs go in `pcap/<date>/one/` (source) and `pcap/<date>/two/` (target), each with its
-`.json` metadata file and original file name. Outputs go in `bin/<date>/`.
+LiDARs go in `raw/<date>/source/` (source) and `raw/<date>/target/` (target), each with its
+`.json` metadata file and original file name. Outputs go in `output/<date>/`.
 
 ```bash
 DAY=2025-09-18
@@ -64,30 +64,17 @@ DAY=2025-09-18
 # 1. Registration: picks a pcap pair automatically, decodes one frame, and opens
 #    Open3D windows for visual confirmation. --angle/--x_offset/--y_offset are the
 #    initial guess; if the clouds do not line up, change them and re-run with --redo
-python registration.py --source_folder pcap/$DAY/one --target_folder pcap/$DAY/two \
-  --output_folder_path bin/$DAY --cache_dir bin/$DAY/ts_cache \
-  --angle 140 --x_offset 1 --y_offset 12
+python registration.py --day $DAY --angle 140 --x_offset 1 --y_offset 12
 
 # 2. Batch detection (try --limit 2 first)
-python batch_pretrained.py --source_folder pcap/$DAY/one --target_folder pcap/$DAY/two \
-  --merge_matrix_path bin/$DAY/merge_matrix.npy \
-  --source_ground_matrix_path bin/$DAY/source_ground_matrix.npy \
-  --target_ground_matrix_path bin/$DAY/target_ground_matrix.npy \
-  --output_folder bin/$DAY/pretrained --cache_dir bin/$DAY/ts_cache \
-  --offset_dir bin/$DAY/offsets --auto_offset --yes
+python batch_pretrained.py --day $DAY --auto_offset --yes
 
 # 3. Tracking, for every detection file at once
-python tracking_pretrained.py --input_dir bin/$DAY/pretrained
+python tracking_pretrained.py --day $DAY
 
 # 4. (optional) background map for the day (one per day) -> video (one file at a time)
-python extract_background.py --h5 bin/$DAY/pretrained/<name>.h5 \
-  --source_folder pcap/$DAY/one --target_folder pcap/$DAY/two \
-  --merge_matrix_path bin/$DAY/merge_matrix.npy \
-  --source_ground_matrix_path bin/$DAY/source_ground_matrix.npy \
-  --target_ground_matrix_path bin/$DAY/target_ground_matrix.npy \
-  --cache_dir bin/$DAY/ts_cache --output bin/$DAY/background.npy
-python visualize_tracks_bev.py --tracks_csv bin/$DAY/pretrained/<name>_tracks.csv \
-  --input_h5 bin/$DAY/pretrained/<name>.h5
+python extract_background.py --day $DAY
+python visualize_tracks_bev.py --tracks_csv output/$DAY/tracks/<name>_tracks.csv
 ```
 
 Pairs that are already processed are skipped, so an interrupted batch run resumes by
@@ -105,14 +92,14 @@ Two hard requirements:
 ## Outputs
 
 Each pcap pair produces a set of files sharing one name (the later-starting pcap of
-the pair):
+the pair), under `output/<date>/`:
 
 | File | Contents |
 |---|---|
-| `<name>.csv` | One detected box per row: `frame_id, label, confidence, x, y, z, w, l, h, yaw, num_sensors, ...` |
-| `<name>.h5` | Per frame, the points inside detected boxes (blosc-compressed), plus the boxes |
-| `<name>_tracks.csv` | One track in one frame per row: `track_id, x, y, ..., vx, vy, speed, label` |
-| `<name>_tracks_bev.mp4` | Track video: white background, grey background map, boxes and trails coloured by class |
+| `detections/<name>.csv` | One detected box per row: `frame_id, label, confidence, x, y, z, w, l, h, yaw, num_sensors, ...` |
+| `detections/<name>.h5` | Per frame, the points inside detected boxes (blosc-compressed), plus the boxes |
+| `tracks/<name>_tracks.csv` | One track in one frame per row: `track_id, x, y, ..., vx, vy, speed, label` |
+| `videos/<name>_tracks_bev.mp4` | Track video: white background, grey background map, boxes and trails coloured by class |
 
 Coordinates are in the world frame, which is the ground frame of the target LiDAR,
 with the ground at z = 0. `label`: 0 = pedestrian, 1 = bicycle, 2 = small vehicle,
@@ -138,6 +125,7 @@ src/
   utils/pcap_reader.py     dual-LiDAR pcap reading and time alignment (with a timestamp index cache)
   utils/pcap_pairs.py      pairs pcaps of the two LiDARs by the times in their file names
   utils/reliability.py     per-point reliability model
+  utils/layout.py          directory conventions: derives every raw/ and output/ path from --day
   preprocessing/           ground fitting, registration
   detection/pretrained/    OpenPCDet detector wrapper, box-level late fusion
   tracking/bbox_tracker.py constant-velocity Kalman filter + IoU/distance association
@@ -146,7 +134,7 @@ docs/DESIGN.md             design decisions, parameters, measurements, known iss
 NEW_DAY_GUIDE.md           step-by-step guide for processing a new day (Chinese)
 ```
 
-`pcap/`, `bin/` and `checkpoints/` hold data, intermediate results and model weights,
+`raw/` (pcap recordings), `output/` (results) and `checkpoints/` (model weights)
 and are not tracked in git.
 
 ## Performance

@@ -15,6 +15,7 @@ from datetime import datetime
 import numpy as np
 
 from src.utils.pcap_pairs import scan_pcap_folder, find_overlapping_pairs, get_output_filename
+from src.utils.layout import fill_paths
 
 
 def offset_json_path(one_file, two_file, args):
@@ -190,7 +191,9 @@ def resolve_offsets(pairs, args):
 
     if not good:
         print(f"\n没有可信估计，全部回退到 --time_offset_us {args.time_offset_us} us")
-        return {n: (args.time_offset_us, 0.0) for n in estimates}
+        result = {n: (args.time_offset_us, 0.0) for n in estimates}
+        annotate_offset_jsons(pairs, result, {n: 'global_default' for n in estimates}, args)
+        return result
 
     gx = np.array([g[0] for g in good], float)
     gy = np.array([g[1] for g in good], float)
@@ -199,7 +202,7 @@ def resolve_offsets(pairs, args):
     if len(good) >= 2:
         print("  不可信的对按录制时间在相邻可信估计之间插值")
 
-    result = {}
+    result, interpolated = {}, set()
     for name, (v, slope, ok) in estimates.items():
         if ok and v is not None:
             result[name] = (v, slope)
@@ -208,7 +211,50 @@ def resolve_offsets(pairs, args):
             est = int(np.interp(pair_time[name], gx, gy))
             print(f"  {name}: 插值得 {est/1e6:+.3f}s")
             result[name] = (est, 0.0)
+            interpolated.add(name)
+    annotate_offset_jsons(pairs, result, {n: 'interpolated' for n in interpolated}, args)
     return result
+
+
+# json 里 mode 字段 -> 统一的 method 名
+_MODE_TO_METHOD = {'constant': 'single_window', 'multiwindow_median': 'multiwindow_median',
+                   'linear': 'linear_drift'}
+
+
+def annotate_offset_jsons(pairs, result, forced_methods, args):
+    """把最终采用的偏移写到每对 offset json 的最前面，让不同估计方式的文件都能用同一个
+    字段查：offset_used_us（实际用的偏移）和 method（怎么得来的）。
+
+    method：manual_override（人工 override_us）/ single_window（重叠<300s，单窗口估计）/
+    multiwindow_median（重叠≥300s，多窗口取中位数）/ linear_drift（线性漂移，默认不启用）/
+    interpolated（自身估计不可信或失败，按录制时间在相邻可信估计间插值）/
+    global_default（整批都没有可信估计，用 --time_offset_us）
+    """
+    import json
+    for one_file, two_file, _, _ in pairs:
+        name = get_output_filename(one_file, two_file)
+        path = offset_json_path(one_file, two_file, args)
+        if name not in result or not os.path.exists(path):
+            continue
+        try:
+            with open(path) as f:
+                payload = json.load(f)
+        except Exception:
+            continue
+        used_us, slope = result[name]
+        if 'override_us' in payload:
+            method = 'manual_override'
+        else:
+            method = forced_methods.get(name) or _MODE_TO_METHOD.get(payload.get('mode'), payload.get('mode'))
+        head = {'offset_used_us': int(used_us), 'offset_used_s': round(used_us / 1e6, 6), 'method': method}
+        if slope:
+            head['offset_used_slope_ppm'] = slope
+        rest = {k: v for k, v in payload.items() if k not in
+                ('offset_used_us', 'offset_used_s', 'method', 'offset_used_slope_ppm')}
+        new = {**head, **rest}
+        if new != payload or list(new) != list(payload):
+            with open(path, 'w') as f:
+                json.dump(new, f, indent=2, ensure_ascii=False)
 
 
 def build_cli_args(one_file, two_file, output_h5_path, args, offset=None):
@@ -487,7 +533,24 @@ def run_workers(args):
     print(f"{'='*70}\n")
 
 
+DAY_PATH_ARGS = {
+    'source_folder': 'source_folder', 'target_folder': 'target_folder',
+    'output_folder': 'detections_dir', 'cache_dir': 'cache_dir', 'offset_dir': 'offset_dir',
+    'merge_matrix_path': 'merge_matrix_path',
+    'source_ground_matrix_path': 'source_ground_matrix_path',
+    'target_ground_matrix_path': 'target_ground_matrix_path',
+}
+LEGACY_DEFAULTS = {
+    'source_folder': 'raw/source', 'target_folder': 'raw/target',
+    'output_folder': 'output/detections', 'cache_dir': 'output/ts_cache',
+    'offset_dir': 'output/offsets', 'merge_matrix_path': 'output/merge_matrix.npy',
+    'source_ground_matrix_path': 'output/source_ground_matrix.npy',
+    'target_ground_matrix_path': 'output/target_ground_matrix.npy',
+}
+
+
 def main(args):
+    fill_paths(args, DAY_PATH_ARGS, LEGACY_DEFAULTS)
     if not args.dry_run:
         # 启动时就确定 OpenPCDet 路径，找不到立刻报错，而不是跑到加载模型时才失败；
         # 解析后的绝对路径会原样传给子进程
@@ -570,14 +633,17 @@ def main(args):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="批量预训练模型检测")
 
-    parser.add_argument("--source_folder", default="pcap/one")
-    parser.add_argument("--target_folder", default="pcap/two")
-    parser.add_argument("--output_folder", default="bin/pretrained")
-    parser.add_argument("--cache_dir", default="bin/ts_cache")
+    parser.add_argument("--day", default=None,
+                        help="录制日期，如 2025-09-18。按目录约定推出下面所有路径"
+                             "（raw/<日期>/、output/<日期>/...），单独给的路径参数优先")
+    parser.add_argument("--source_folder", default=None)
+    parser.add_argument("--target_folder", default=None)
+    parser.add_argument("--output_folder", default=None, help="检测结果目录")
+    parser.add_argument("--cache_dir", default=None)
 
-    parser.add_argument("--merge_matrix_path", default="bin/merge_matrix.npy")
-    parser.add_argument("--source_ground_matrix_path", default="bin/source_ground_matrix.npy")
-    parser.add_argument("--target_ground_matrix_path", default="bin/target_ground_matrix.npy")
+    parser.add_argument("--merge_matrix_path", default=None)
+    parser.add_argument("--source_ground_matrix_path", default=None)
+    parser.add_argument("--target_ground_matrix_path", default=None)
 
     parser.add_argument("--cfg_file", default="cfgs/nuscenes_models/cbgs_voxel0075_voxelnext.yaml")
     parser.add_argument("--ckpt_path", default="checkpoints/cbgs_voxel0075_voxelnext_nds6665.pth")
@@ -605,7 +671,7 @@ if __name__ == "__main__":
     parser.add_argument("--auto_offset", action='store_true',
                         help="逐对自动估计双雷达时间偏移（强烈建议开启）。"
                              "结果缓存在 --offset_dir，重跑直接复用")
-    parser.add_argument("--offset_dir", default="bin/offsets")
+    parser.add_argument("--offset_dir", default=None)
     parser.add_argument("--offset_window_seconds", type=float, default=25,
                         help="每对用于估计偏移的时间窗长度")
     parser.add_argument("--drift_min_overlap_seconds", type=float, default=300,

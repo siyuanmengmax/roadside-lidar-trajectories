@@ -380,14 +380,14 @@ def build_parser():
     parser.add_argument("--target_pcap_path", required=True)
     parser.add_argument("--target_json_path", required=True)
 
-    parser.add_argument("--output_folder_path", default="bin/pretrained")
+    parser.add_argument("--output_folder_path", default="output/detections")
     parser.add_argument("--output_hdf5_path", required=True)
-    parser.add_argument("--cache_dir", default="bin/ts_cache",
+    parser.add_argument("--cache_dir", default="output/ts_cache",
                         help="时间戳索引缓存目录，重跑时可跳过第一遍pcap解码")
 
-    parser.add_argument("--merge_matrix_path", default="bin/merge_matrix.npy")
-    parser.add_argument("--source_ground_matrix_path", default="bin/source_ground_matrix.npy")
-    parser.add_argument("--target_ground_matrix_path", default="bin/target_ground_matrix.npy")
+    parser.add_argument("--merge_matrix_path", default="output/merge_matrix.npy")
+    parser.add_argument("--source_ground_matrix_path", default="output/source_ground_matrix.npy")
+    parser.add_argument("--target_ground_matrix_path", default="output/target_ground_matrix.npy")
 
     # 模型
     parser.add_argument("--cfg_file", default="cfgs/nuscenes_models/cbgs_voxel0075_voxelnext.yaml",

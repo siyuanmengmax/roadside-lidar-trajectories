@@ -48,7 +48,7 @@ conda activate <你的环境名>   # 重新激活后生效
 
 处理一天数据的完整步骤（目录约定、每个输出文件的说明、配准弹窗怎么判断、断点续跑、
 常见报错）都在 **[NEW_DAY_GUIDE.md](NEW_DAY_GUIDE.md)**。每天的数据按录制日期放：
-`pcap/<日期>/one/`（source 雷达）和 `pcap/<日期>/two/`（target 雷达），pcap 和对应的
+`raw/<日期>/source/`（source 雷达）和 `raw/<日期>/target/`（target 雷达），pcap 和对应的
 `.json` 保持原始文件名。下面是命令的骨架：
 
 ```bash
@@ -56,30 +56,17 @@ DAY=2025-09-18
 
 # 1. 配准：自动挑一对 pcap、取一帧，弹出 Open3D 窗口人工确认。
 #    --angle/--x_offset/--y_offset 是初始猜测，对不上就改数字并加 --redo 重跑
-python registration.py --source_folder pcap/$DAY/one --target_folder pcap/$DAY/two \
-  --output_folder_path bin/$DAY --cache_dir bin/$DAY/ts_cache \
-  --angle 140 --x_offset 1 --y_offset 12
+python registration.py --day $DAY --angle 140 --x_offset 1 --y_offset 12
 
 # 2. 批量检测（先加 --limit 2 试跑）
-python batch_pretrained.py --source_folder pcap/$DAY/one --target_folder pcap/$DAY/two \
-  --merge_matrix_path bin/$DAY/merge_matrix.npy \
-  --source_ground_matrix_path bin/$DAY/source_ground_matrix.npy \
-  --target_ground_matrix_path bin/$DAY/target_ground_matrix.npy \
-  --output_folder bin/$DAY/pretrained --cache_dir bin/$DAY/ts_cache \
-  --offset_dir bin/$DAY/offsets --auto_offset --yes
+python batch_pretrained.py --day $DAY --auto_offset --yes
 
-# 3. 跟踪：一次处理全部检测结果
-python tracking_pretrained.py --input_dir bin/$DAY/pretrained
+# 3. 批量跟踪
+python tracking_pretrained.py --day $DAY
 
 # 4.（可选）当天背景底图（一天一张）→ 视频（一次一个文件）
-python extract_background.py --h5 bin/$DAY/pretrained/<name>.h5 \
-  --source_folder pcap/$DAY/one --target_folder pcap/$DAY/two \
-  --merge_matrix_path bin/$DAY/merge_matrix.npy \
-  --source_ground_matrix_path bin/$DAY/source_ground_matrix.npy \
-  --target_ground_matrix_path bin/$DAY/target_ground_matrix.npy \
-  --cache_dir bin/$DAY/ts_cache --output bin/$DAY/background.npy
-python visualize_tracks_bev.py --tracks_csv bin/$DAY/pretrained/<name>_tracks.csv \
-  --input_h5 bin/$DAY/pretrained/<name>.h5
+python extract_background.py --day $DAY
+python visualize_tracks_bev.py --tracks_csv output/$DAY/tracks/<name>_tracks.csv
 ```
 
 两条硬性要求：
@@ -91,14 +78,14 @@ python visualize_tracks_bev.py --tracks_csv bin/$DAY/pretrained/<name>_tracks.cs
 
 ## 输出
 
-每对 pcap 产出一组同名文件（以两者中开始时间较晚的那个 pcap 命名）：
+每对 pcap 在 `output/<日期>/` 下产出一组同名文件（以两者中开始时间较晚的那个 pcap 命名）：
 
 | 文件 | 内容 |
 |---|---|
-| `<name>.csv` | 每行一个检测框：`frame_id, label, confidence, x, y, z, w, l, h, yaw, num_sensors, ...` |
-| `<name>.h5` | 每帧落在检测框内的点（blosc 压缩），以及检测框 |
-| `<name>_tracks.csv` | 每行是某帧中的某条轨迹：`track_id, x, y, ..., vx, vy, speed, label` |
-| `<name>_tracks_bev.mp4` | 轨迹视频：白色背景、灰色底图点云、按类别着色的框和尾迹 |
+| `detections/<name>.csv` | 每行一个检测框：`frame_id, label, confidence, x, y, z, w, l, h, yaw, num_sensors, ...` |
+| `detections/<name>.h5` | 每帧落在检测框内的点（blosc 压缩），以及检测框 |
+| `tracks/<name>_tracks.csv` | 每行是某帧中的某条轨迹：`track_id, x, y, ..., vx, vy, speed, label` |
+| `videos/<name>_tracks_bev.mp4` | 轨迹视频：白色背景、灰色底图点云、按类别着色的框和尾迹 |
 
 坐标系是世界系，即 target 雷达的地面坐标系，地面在 z=0。`label` 的取值：
 0=行人，1=自行车，2=小车，3=大车，4=其他。`num_sensors` 表示这个目标被几台雷达
@@ -122,6 +109,7 @@ src/
   utils/pcap_reader.py     双雷达 pcap 读取、时间对齐（带时间戳索引缓存）
   utils/pcap_pairs.py      按文件名时间给两台雷达的 pcap 配对
   utils/reliability.py     单点可靠度模型
+  utils/layout.py          目录约定：--day <日期> 推出 raw/、output/ 下的所有路径
   preprocessing/           地面拟合、配准
   detection/pretrained/    OpenPCDet 检测器封装、框级晚融合
   tracking/bbox_tracker.py 恒速卡尔曼 + IoU/距离关联
@@ -130,7 +118,7 @@ docs/DESIGN.md             设计决策、参数、实测结果、已知问题
 NEW_DAY_GUIDE.md           处理新一天数据的操作手册
 ```
 
-`pcap/`、`bin/`、`checkpoints/` 存放数据、中间结果和模型权重，不进仓库。
+`raw/`（原始 pcap）、`output/`（处理结果）、`checkpoints/`（模型权重）不进仓库。
 
 ## 性能
 

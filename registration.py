@@ -5,6 +5,7 @@ import argparse
 from src.utils.io import transform_pcd
 from src.utils.visualization import fuse_visualize
 from src.preprocessing import find_register_matrix, find_ground_matrix
+from src.utils.layout import fill_paths
 
 def load_frame_from_pcap(args):
     """直接从pcap文件夹里自动挑一对有时间重叠的pcap，解码其中一帧。
@@ -112,10 +113,13 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(
         description="Register source point cloud to target point cloud."
     )
-    parser.add_argument("--output_folder_path", default=f"bin", help="Folder to save output files")
+    parser.add_argument("--day", default=None,
+                        help="录制日期，如 2025-09-18。自动用 raw/<日期>/source、raw/<日期>/target，"
+                             "输出到 output/<日期>/registration/；单独给的路径参数优先")
+    parser.add_argument("--output_folder_path", default=None, help="配准矩阵的输出目录")
     # 直接给两个pcap文件夹，自动挑一对、取一帧
-    parser.add_argument("--source_folder", required=True, help="source雷达的pcap文件夹，如 pcap/2025-09-18/one")
-    parser.add_argument("--target_folder", required=True, help="target雷达的pcap文件夹，如 pcap/2025-09-18/two")
+    parser.add_argument("--source_folder", default=None, help="source雷达的pcap文件夹，如 raw/2025-09-18/source")
+    parser.add_argument("--target_folder", default=None, help="target雷达的pcap文件夹，如 raw/2025-09-18/target")
     parser.add_argument("--pair_index", type=int, default=0,
                         help="用第几对有重叠的pcap（按时间排序，0=最早的一对）")
     parser.add_argument("--cache_dir", default=None,
@@ -135,4 +139,8 @@ if __name__ == "__main__":
     parser.add_argument("--frame_index", type=int, default=100,
                         help="取对齐后的第几帧来配准（20Hz，100≈第5秒）")
     args = parser.parse_args()
+    fill_paths(args, {'source_folder': 'source_folder', 'target_folder': 'target_folder',
+                      'output_folder_path': 'registration_dir', 'cache_dir': 'cache_dir'})
+    if not (args.source_folder and args.target_folder and args.output_folder_path):
+        parser.error("请给 --day，或者同时给 --source_folder、--target_folder、--output_folder_path")
     main(args)

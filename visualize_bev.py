@@ -22,6 +22,8 @@ from matplotlib.colors import hsv_to_rgb
 from tqdm import tqdm
 import cv2
 
+from src.utils.layout import day_background_path, stage_output_dir
+
 
 # 类别名称和颜色
 CLASS_NAMES = ['person', 'bicycle', 'small vehicle', 'large vehicle', 'other']
@@ -69,24 +71,8 @@ def load_background(path, max_points=150000):
 
 
 def find_background_h5(h5_path):
-    """按目录约定找背景源，优先级：
-    旧流程全量h5 > 本对的npy缓存 bin/backgrounds/<name>.npy > 当天的底图 <day>/background.npy
-    （bin/2025-09-18/pretrained/xxx.h5 -> bin/2025-09-18/background.npy，当天所有pcap对共用一张）
-    """
-    marker = os.sep + 'pretrained' + os.sep
-    if marker not in h5_path:
-        return None
-
-    old_flow = h5_path.replace(marker, os.sep + 'pipeline' + os.sep)
-    if os.path.exists(old_flow):
-        return old_flow
-
-    npy_cache = os.path.join('bin/backgrounds', os.path.basename(h5_path).replace('.h5', '.npy'))
-    if os.path.exists(npy_cache):
-        return npy_cache
-
-    day_bg = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(h5_path))), 'background.npy')
-    return day_bg if os.path.exists(day_bg) else None
+    """当天底图：output/<日期>/detections/<name>.h5 -> output/<日期>/background.npy"""
+    return day_background_path(h5_path)
 
 
 def generate_cluster_colors(num_clusters):
@@ -339,7 +325,9 @@ def main(args):
         output_path = args.output
     else:
         basename = os.path.splitext(os.path.basename(h5_path))[0]
-        output_path = os.path.join(os.path.dirname(h5_path), f"{basename}_bev.mp4")
+        out_dir = stage_output_dir(h5_path, 'videos')
+        os.makedirs(out_dir, exist_ok=True)
+        output_path = os.path.join(out_dir, f"{basename}_bev.mp4")
 
     create_video(h5_path, csv_path, output_path, args)
 
@@ -348,9 +336,9 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="BEV可视化视频生成")
 
     # 输入输出
-    parser.add_argument("--input_h5", default="bin/pipeline/OS-1-128_122211001621_1024x20_20250918_080147893076.h5", help="输入H5文件路径")
+    parser.add_argument("--input_h5", required=True, help="输入H5文件路径，如 output/<日期>/detections/<name>.h5")
     parser.add_argument("--input_csv", default=None, help="输入CSV文件路径（默认与H5同名，仅目录/扩展名不同时才需要显式指定）")
-    parser.add_argument("--output", help="输出视频路径（默认与H5同名_bev.mp4）")
+    parser.add_argument("--output", help="输出视频路径（默认 output/<日期>/videos/<name>_bev.mp4）")
 
     # 显示范围
     parser.add_argument("--x_min", type=float, default=-50, help="X轴最小值")
@@ -366,7 +354,7 @@ if __name__ == "__main__":
     # 背景底图（旧流程的静态点云，让画面有道路/路口参照）
     parser.add_argument("--background", "--background_h5", dest="background", default=None,
                         help="背景底图：extract_background.py 生成的 .npy（推荐当天的 "
-                             "bin/<day>/background.npy），或旧流程h5。不传时按目录约定自动探测")
+                             "output/<day>/background.npy），或旧流程h5。不传时按目录约定自动探测")
     parser.add_argument("--no_background", action='store_true',
                         help="禁用背景底图（含自动探测）")
     parser.add_argument("--background_max_points", type=int, default=150000)

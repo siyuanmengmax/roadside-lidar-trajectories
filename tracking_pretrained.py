@@ -7,6 +7,9 @@
   --input <name>.csv      跟踪单个文件，打印详细统计
   --input_dir <目录>       跟踪目录下所有检测CSV（跳过 *_tracks.csv），已有
                            _tracks.csv 的默认跳过，加 --overwrite 重跑
+
+输出位置：输入在 output/<日期>/detections/ 下时，写到 output/<日期>/tracks/；
+否则写在输入文件旁边。--output_dir 可以显式指定。
 """
 
 import os
@@ -18,6 +21,7 @@ import pandas as pd
 from tqdm import tqdm
 
 from src.tracking.bbox_tracker import BBox3DTracker, Track
+from src.utils.layout import stage_output_dir, day_paths
 
 CLASS_NAMES = ['person', 'bicycle', 'small vehicle', 'large vehicle', 'other']
 
@@ -51,9 +55,9 @@ def load_detections(path):
     return df
 
 
-def default_output_path(input_path):
-    root, _ = os.path.splitext(input_path)
-    return root + '_tracks.csv'
+def default_output_path(input_path, output_dir=None):
+    name = os.path.splitext(os.path.basename(input_path))[0] + '_tracks.csv'
+    return os.path.join(output_dir or stage_output_dir(input_path, 'tracks'), name)
 
 
 def track_file(input_path, args, verbose=True):
@@ -131,7 +135,8 @@ def run_batch(args):
         print(f"{args.input_dir} 下没有找到检测CSV")
         return
 
-    todo = [p for p in inputs if args.overwrite or not os.path.exists(default_output_path(p))]
+    todo = [p for p in inputs if args.overwrite
+            or not os.path.exists(default_output_path(p, args.output_dir))]
     print(f"\n{args.input_dir}: 共 {len(inputs)} 个检测文件，"
           f"{len(inputs) - len(todo)} 个已有轨迹跳过，待跟踪 {len(todo)} 个")
 
@@ -148,7 +153,9 @@ def run_batch(args):
         if out is None:
             tqdm.write(f"  {name}: {n_frames} 帧，没有已确认轨迹")
             continue
-        out.to_csv(default_output_path(path), index=False)
+        out_path = default_output_path(path, args.output_dir)
+        os.makedirs(os.path.dirname(out_path), exist_ok=True)
+        out.to_csv(out_path, index=False)
         n = out['track_id'].nunique()
         total_tracks += n
         tqdm.write(f"  {name}: {n_frames} 帧，{n} 条轨迹")
@@ -168,7 +175,8 @@ def main(args):
         print("没有产生任何已确认轨迹")
         return
 
-    output_path = args.output or default_output_path(args.input)
+    output_path = args.output or default_output_path(args.input, args.output_dir)
+    os.makedirs(os.path.dirname(os.path.abspath(output_path)), exist_ok=True)
     out.to_csv(output_path, index=False)
 
     lengths = out.groupby('track_id').size()
@@ -195,11 +203,15 @@ def main(args):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="基于检测框的轻量3D多目标跟踪")
-    src = parser.add_mutually_exclusive_group(required=True)
+    parser.add_argument("--day", default=None,
+                        help="录制日期，如 2025-09-18：跟踪 output/<日期>/detections/ 下全部文件")
+    src = parser.add_mutually_exclusive_group()
     src.add_argument("--input", help="单个检测结果 .csv 或 .h5")
     src.add_argument("--input_dir", help="批量模式：跟踪该目录下所有检测CSV")
     parser.add_argument("--output", default=None,
-                        help="输出轨迹CSV，默认 <input>_tracks.csv（仅单文件模式）")
+                        help="输出轨迹CSV路径（仅单文件模式）")
+    parser.add_argument("--output_dir", default=None,
+                        help="轨迹输出目录。默认：输入在 detections/ 下时写到同一天的 tracks/，否则写在输入旁边")
     parser.add_argument("--overwrite", action='store_true',
                         help="批量模式下重跑已有 _tracks.csv 的文件")
     parser.add_argument("--input_hz", type=float, default=10, help="检测结果的帧率")
@@ -218,6 +230,10 @@ if __name__ == "__main__":
                              "双雷达一致率仅约8%%，开启会大量丢目标，默认关闭")
 
     args = parser.parse_args()
+    if not args.input and not args.input_dir:
+        if not args.day:
+            parser.error("请给 --day、--input_dir 或 --input 之一")
+        args.input_dir = day_paths(args.day)['detections_dir']
     if args.input_dir and args.output:
         parser.error("--output 只能用于单文件模式 --input")
     main(args)

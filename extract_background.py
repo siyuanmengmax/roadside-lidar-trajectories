@@ -11,12 +11,12 @@
 建筑轮廓，且几秒钟就能生成，不需要重跑整条重流程。
 
 用法：
-    # 从已有的检测h5读source/target pcap文件名，自动去 pcap/one、pcap/two 里找
-    python extract_background.py --h5 bin/pretrained/<name>.h5
+    # 从已有的检测h5读source/target pcap文件名，自动去 raw/source、raw/target 里找
+    python extract_background.py --h5 output/pretrained/<name>.h5
 
     # 或显式指定
-    python extract_background.py --source_pcap pcap/one/xxx.pcap --source_json pcap/one/xxx.json \\
-                                 --target_pcap pcap/two/yyy.pcap --target_json pcap/two/yyy.json
+    python extract_background.py --source_pcap raw/source/xxx.pcap --source_json raw/source/xxx.json \\
+                                 --target_pcap raw/target/yyy.pcap --target_json raw/target/yyy.json
 """
 
 import os
@@ -27,6 +27,7 @@ import h5py
 import numpy as np
 
 from src.utils.io import ensure_directory
+from src.utils.layout import fill_paths, day_paths
 from src.utils.pcap_pairs import scan_pcap_folder
 
 
@@ -143,14 +144,37 @@ def extract_background_maps(source_pcap_path, source_json_path, target_pcap_path
     return {'source': source_map, 'target': target_map, 'merged': merged}
 
 
+def pick_longest_h5(detections_dir):
+    """没指定 --h5 时，取检测目录里最大的 h5（通常就是重叠最长的那对，够取30秒）"""
+    import glob
+    h5s = glob.glob(os.path.join(detections_dir, '*.h5'))
+    if not h5s:
+        raise FileNotFoundError(f"{detections_dir} 里没有检测结果 h5，先跑批量检测，或用 --h5 指定")
+    best = max(h5s, key=os.path.getsize)
+    print(f"未指定 --h5，自动选用最大的一对: {os.path.basename(best)}")
+    return best
+
+
 def main(args):
+    fill_paths(args, {'source_folder': 'source_folder', 'target_folder': 'target_folder',
+                      'merge_matrix_path': 'merge_matrix_path',
+                      'source_ground_matrix_path': 'source_ground_matrix_path',
+                      'target_ground_matrix_path': 'target_ground_matrix_path',
+                      'cache_dir': 'cache_dir', 'output': 'background_path'},
+               {'source_folder': 'raw/source', 'target_folder': 'raw/target',
+                'merge_matrix_path': 'output/merge_matrix.npy',
+                'source_ground_matrix_path': 'output/source_ground_matrix.npy',
+                'target_ground_matrix_path': 'output/target_ground_matrix.npy',
+                'cache_dir': 'output/ts_cache'})
+    if args.day and not args.h5 and not args.source_pcap:
+        args.h5 = pick_longest_h5(day_paths(args.day)['detections_dir'])
     search_dirs = [args.source_folder, args.target_folder]
 
     if args.h5:
         source_pcap_path, source_json_path, target_pcap_path, target_json_path = \
             resolve_paths_from_h5(args.h5, search_dirs)
         output = args.output or os.path.join(
-            'bin/backgrounds', os.path.basename(args.h5).replace('.h5', '.npy'))
+            'output/backgrounds', os.path.basename(args.h5).replace('.h5', '.npy'))
     else:
         required = [args.source_pcap, args.source_json, args.target_pcap, args.target_json]
         if not all(required):
@@ -188,25 +212,28 @@ def main(args):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="从原始pcap抽一帧点云做BEV背景底图")
+    parser.add_argument("--day", default=None,
+                        help="录制日期，如 2025-09-18：路径都按目录约定推出，底图写到 "
+                             "output/<日期>/background/background.npy；不给 --h5 时自动挑最大的一对")
     parser.add_argument("--h5", default=None,
-                        help="已有的检测h5，自动从attrs读source/target pcap文件名去pcap/one、"
-                             "pcap/two里找。与下面四个显式参数二选一")
+                        help="已有的检测h5，自动从attrs读source/target pcap文件名去raw/source、"
+                             "raw/target里找。与下面四个显式参数二选一")
     parser.add_argument("--source_pcap", default=None)
     parser.add_argument("--source_json", default=None)
     parser.add_argument("--target_pcap", default=None)
     parser.add_argument("--target_json", default=None)
 
-    parser.add_argument("--source_folder", default="pcap/one")
-    parser.add_argument("--target_folder", default="pcap/two")
+    parser.add_argument("--source_folder", default=None)
+    parser.add_argument("--target_folder", default=None)
 
-    parser.add_argument("--merge_matrix_path", default="bin/merge_matrix.npy")
-    parser.add_argument("--source_ground_matrix_path", default="bin/source_ground_matrix.npy")
-    parser.add_argument("--target_ground_matrix_path", default="bin/target_ground_matrix.npy")
-    parser.add_argument("--cache_dir", default="bin/ts_cache",
+    parser.add_argument("--merge_matrix_path", default=None)
+    parser.add_argument("--source_ground_matrix_path", default=None)
+    parser.add_argument("--target_ground_matrix_path", default=None)
+    parser.add_argument("--cache_dir", default=None,
                         help="时间戳索引缓存目录，跟pipeline_pretrained.py共用同一份缓存")
 
     parser.add_argument("--output", default=None,
-                        help="输出.npy路径，--h5模式下默认 bin/backgrounds/<name>.npy")
+                        help="输出.npy路径，--h5模式下默认 output/backgrounds/<name>.npy")
     parser.add_argument("--num_frames", type=int, default=30,
                         help="累积多少帧来生成底图")
     parser.add_argument("--frame_stride", type=int, default=20,

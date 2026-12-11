@@ -377,9 +377,9 @@ def build_parser():
     p.add_argument("--target_json_path", required=True)
     p.add_argument("--output", default=None, help="结果JSON路径")
 
-    p.add_argument("--merge_matrix_path", default="bin/merge_matrix.npy")
-    p.add_argument("--source_ground_matrix_path", default="bin/source_ground_matrix.npy")
-    p.add_argument("--target_ground_matrix_path", default="bin/target_ground_matrix.npy")
+    p.add_argument("--merge_matrix_path", default="output/merge_matrix.npy")
+    p.add_argument("--source_ground_matrix_path", default="output/source_ground_matrix.npy")
+    p.add_argument("--target_ground_matrix_path", default="output/target_ground_matrix.npy")
 
     p.add_argument("--cfg_file", default="cfgs/nuscenes_models/cbgs_voxel0075_voxelnext.yaml")
     p.add_argument("--ckpt_path", default="checkpoints/cbgs_voxel0075_voxelnext_nds6665.pth")

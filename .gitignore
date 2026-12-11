@@ -1,6 +1,6 @@
 # 数据与输出（体积巨大，不进仓库）
-pcap/
-bin/
+raw/
+output/
 checkpoints/
 demo/
 *.mp4

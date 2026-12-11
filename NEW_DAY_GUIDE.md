@@ -10,7 +10,7 @@
    ↓
 2. 批量检测（这一天全部pcap对）—— 耗时最长的一步
    ↓
-3. 跟踪（一条命令处理全部检测结果）—— 必做，最终要的轨迹在这一步产出
+3. 跟踪（一条命令处理全部检测结果）—— 最终要的轨迹在这一步产出
    ↓
 4.（可选）背景底图 + 可视化视频 —— 想看效果时挑几对做
 ```
@@ -46,55 +46,83 @@ CUDA崩溃，崩溃时那个进程正在处理的整批任务都可能报废。�
 排序就是时间顺序）：
 
 ```
-pcap/2025-09-18/one/    ← source雷达：这一天全部 .pcap + 对应 .json，原始文件名不用改
-pcap/2025-09-18/two/    ← target雷达：同上
-bin/2025-09-18/         ← 这一天的所有输出（下面一节逐个说明）
+raw/2025-09-18/source/          ← source雷达：这一天全部 .pcap + 对应 .json，原始文件名不用改
+raw/2025-09-18/target/          ← target雷达：同上
+output/2025-09-18/
+    registration/               ← 步骤1  配准矩阵
+    ts_cache/                   ← 步骤1、2 pcap 时间戳索引缓存
+    offsets/                    ← 步骤2  每对的时间偏移
+    detections/                 ← 步骤2  检测结果
+    tracks/                     ← 步骤3  轨迹（最终成果）
+    background/                 ← 步骤4  背景底图
+    videos/                     ← 步骤4  视频
 ```
 
-**每次打开终端，先设一下这一天的日期**，后面所有命令都用 `$DAY`，直接复制粘贴即可，
-不用逐条改路径：
+`raw/` 放原始录制，**只读、丢了就没了**；`output/` 里的东西都能从 `raw/` 重新跑出来。
+两者分开，清理结果时直接删 `output/` 下的目录，不会误伤原始数据；备份只需备份 `raw/`。
+原始 pcap 很大（两台雷达每小时约78GB，120小时约9TB，本机硬盘放不下），以后放到外接盘
+或NAS上时，把 `raw` 换成指向那里的软链接即可，命令不用改：
+
+```bash
+ln -s /media/<外接盘>/raw raw
+```
+
+所有脚本都只要一个 `--day <日期>`，上面这些路径按约定自动推出来，不用逐个写。
+**每次打开终端，先设一下这一天的日期**，下面的命令直接复制粘贴即可：
 
 ```bash
 DAY=2025-09-18
 ```
 
+（个别路径想放到别处时，各脚本原来的路径参数还在，单独给就会覆盖 `--day` 推出的值。）
+
 > 现有数据：`2025-09-18`（约12小时，66对）、`2025-09-19`（source 雷达只录到 07:29，目前只有1对）。
 
-### `bin/$DAY/` 里都有什么
+### `output/$DAY/` 里都有什么
 
 | 文件/目录 | 哪一步生成 | 内容 | 能删吗 |
 |---|---|---|---|
-| `source_ground_matrix.npy`<br>`target_ground_matrix.npy` | 1 | 4×4矩阵，把每台雷达自己的坐标系变换到"地面在 z=0"的坐标系 | 删了要重新配准 |
-| `merge_matrix.npy` | 1 | 4×4矩阵，把 source 的地面坐标系变换到 target 的地面坐标系。target 的地面坐标系就是所有输出用的**世界坐标系** | 删了要重新配准 |
-| `registration_params.json` | 1 | 这次配准用的初始值（`--angle` 等），第二天配准可以从这里抄 | 可以，只是记录 |
+| `registration/source_ground_matrix.npy`<br>`registration/target_ground_matrix.npy` | 1 | 4×4矩阵，把每台雷达自己的坐标系变换到"地面在 z=0"的坐标系 | 删了要重新配准 |
+| `registration/merge_matrix.npy` | 1 | 4×4矩阵，把 source 的地面坐标系变换到 target 的地面坐标系。target 的地面坐标系就是所有输出用的**世界坐标系** | 删了要重新配准 |
+| `registration/registration_params.json` | 1 | 这次配准用的初始值（`--angle` 等），第二天配准可以从这里抄 | 可以，只是记录 |
 | `ts_cache/` | 1、2 | 每个 pcap 的时间戳索引（`*_tsindex.pkl`），扫描一遍 pcap 要几十秒，存下来以后秒开 | 可以，删了下次会重新扫描 |
-| `offsets/<name>_offset.json` | 2 | 每对 pcap 的双雷达时间偏移估计结果。可以手动加 `override_us` 固定偏移（见常见问题） | 可以，删了会重新估计（每对约1分钟GPU） |
-| `pretrained/<name>.h5` | 2 | 每帧**框内的点**（含来自哪台雷达）+ 检测框；文件属性里记着用的时间偏移、模型等 | 删了这一对要重跑检测 |
-| `pretrained/<name>.csv` | 2 | 检测框，每行一个框：帧号、类别、置信度、x/y/z、长宽高、朝向、几台雷达检出(`num_sensors`) | 同上 |
-| `pretrained/<name>_tracks.csv` | 3 | **最终的轨迹**，每行是某一帧里的某一条轨迹：`track_id`、位置、尺寸、朝向、速度 `vx/vy/speed`、类别 | 可以，重跑步骤3即可 |
-| `background_source.npy`<br>`background_target.npy`<br>`background.npy` | 4.1 | 静态背景底图（鸟瞰x/y点）：两台雷达各一张、拼接后一张。视频用 `background.npy` | 可以，只影响视频 |
-| `pretrained/<name>_tracks_bev.mp4` | 4.2 | 轨迹视频 | 可以 |
-| `pretrained/<name>_bev.mp4` | 4.2 | 检测视频（只有框，没有跟踪） | 可以 |
+| `offsets/<name>_offset.json` | 2 | 每对 pcap 的双雷达时间偏移。**看最前面两个字段就够了**：`offset_used_us`（实际用的偏移，微秒）和 `method`（怎么得来的，见下面）。可以手动加 `override_us` 固定偏移（见常见问题） | 可以，删了会重新估计（每对约1分钟GPU） |
+| `detections/<name>.h5` | 2 | 每帧**框内的点**（含来自哪台雷达）+ 检测框；文件属性里记着用的时间偏移、模型等 | 删了这一对要重跑检测 |
+| `detections/<name>.csv` | 2 | 检测框，每行一个框：帧号、类别、置信度、x/y/z、长宽高、朝向、几台雷达检出(`num_sensors`) | 同上 |
+| `tracks/<name>_tracks.csv` | 3 | **最终的轨迹**，每行是某一帧里的某一条轨迹：`track_id`、位置、尺寸、朝向、速度 `vx/vy/speed`、类别 | 可以，重跑步骤3即可 |
+| `background/background_source.npy`<br>`background/background_target.npy`<br>`background/background.npy` | 4.1 | 静态背景底图（鸟瞰x/y点）：两台雷达各一张、拼接后一张。视频用 `background.npy` | 可以，只影响视频 |
+| `videos/<name>_tracks_bev.mp4` | 4.2 | 轨迹视频 | 可以 |
+| `videos/<name>_bev.mp4` | 4.2 | 检测视频（只有框，没有跟踪） | 可以 |
+
+offset json 里 `method` 的取值：
+
+| `method` | 含义 |
+|---|---|
+| `single_window` | 重叠不到300秒的对：在重叠区取一段估计一次 |
+| `multiwindow_median` | 重叠≥300秒的对：均匀取5段各估计一次，取中位数 |
+| `interpolated` | 自身的估计不可信（配对帧太少或峰不明显）或失败，按录制时间在前后可信的对之间插值 |
+| `manual_override` | 人工核实后用 `override_us` 固定的 |
+
+两种估计方式写出来的其余字段不一样（单段的有 `sharpness`、`paired_frames` 等，多段的有
+`samples`、`median_us` 等）。多段文件里的 `intercept_us`、`slope_ppm` 是线性漂移拟合的结果，
+实测补偿没效果，**默认不使用**，不要和 `offset_used_us` 混淆。
 
 `<name>` 是这一对 pcap 里**开始得晚的那个**的文件名（去掉 `.pcap`），如
 `OS-1-128_122211001621_1024x20_20250918_071456946753`。所有坐标都是世界坐标系（米），
 地面 z=0；类别 `label`：0=行人，1=自行车，2=小车，3=大车，4=其他。
 
-磁盘占用参考（9月18日，约12小时录制、66对）：`pretrained/` 约66GB，h5 单个从几MB
+磁盘占用参考（9月18日，约12小时录制、66对）：`detections/` 约66GB，h5 单个从几MB
 （很短的对）到两GB多；其他都很小（`ts_cache` 约45MB）。
 
 ---
 
 ## 步骤1：配准两台雷达
 
-配准只需要两台雷达**同一时刻的一帧**点云。直接把两个 pcap 文件夹交给 `registration.py`，
+配准只需要两台雷达**同一时刻的一帧**点云，`registration.py` 直接读这一天的 pcap 文件夹。
 初始值在命令行里给，**不用改代码**：
 
 ```bash
-python registration.py \
-  --source_folder pcap/$DAY/one --target_folder pcap/$DAY/two \
-  --output_folder_path bin/$DAY --cache_dir bin/$DAY/ts_cache \
-  --angle 140 --x_offset 1 --y_offset 12
+python registration.py --day $DAY --angle 140 --x_offset 1 --y_offset 12
 ```
 
 脚本会自动：
@@ -126,10 +154,7 @@ python registration.py \
 **红蓝对不上时**，改命令行里的数字，**加 `--redo`** 重跑：
 
 ```bash
-python registration.py \
-  --source_folder pcap/$DAY/one --target_folder pcap/$DAY/two \
-  --output_folder_path bin/$DAY --cache_dir bin/$DAY/ts_cache \
-  --angle 130 --x_offset 2 --y_offset 10 --redo
+python registration.py --day $DAY --angle 130 --x_offset 2 --y_offset 10 --redo
 ```
 
 - `--redo`：忽略已经存在的 `merge_matrix.npy`，用新的初始值重新配准（地面拟合沿用，
@@ -144,10 +169,10 @@ python registration.py \
 | 2025-09-18 | 140 | 1 | 12 | 140.4° |
 | 2025-09-19 | −75 | −10 | 7.5 | −73.4° |
 
-每次配准成功后，用的初始值会自动记到 `bin/$DAY/registration_params.json`。新的一天
+每次配准成功后，用的初始值会自动记到 `output/$DAY/registration/registration_params.json`。新的一天
 可以先试前一天的值，对不上再调。
 
-跑完之后 `bin/$DAY/` 下会有 `merge_matrix.npy`、`source_ground_matrix.npy`、
+跑完之后 `output/$DAY/registration/` 下会有 `merge_matrix.npy`、`source_ground_matrix.npy`、
 `target_ground_matrix.npy` 三个矩阵文件。
 
 ## 步骤2：批量检测
@@ -155,14 +180,7 @@ python registration.py \
 先小范围试跑2对，确认没有报错：
 
 ```bash
-python batch_pretrained.py \
-  --source_folder pcap/$DAY/one --target_folder pcap/$DAY/two \
-  --merge_matrix_path bin/$DAY/merge_matrix.npy \
-  --source_ground_matrix_path bin/$DAY/source_ground_matrix.npy \
-  --target_ground_matrix_path bin/$DAY/target_ground_matrix.npy \
-  --output_folder bin/$DAY/pretrained \
-  --cache_dir bin/$DAY/ts_cache --offset_dir bin/$DAY/offsets \
-  --auto_offset --limit 2 --yes
+python batch_pretrained.py --day $DAY --auto_offset --limit 2 --yes
 ```
 
 确认没问题后，**去掉 `--limit 2`** 再执行一次，就会处理这一天全部的 pcap 对。
@@ -171,25 +189,25 @@ python batch_pretrained.py \
   不能用固定值）
 - 运行期间**不要关掉这个终端**，关掉任务就停了。想中途停下，按 `Ctrl+C`
 - **已经处理过的 pcap 对会自动跳过**，所以中途停了、断电了，重新执行同一条命令就从
-  断点接着跑。想强制重跑某一对，把 `bin/$DAY/pretrained/` 里它的 `.h5` 和 `.csv` 删掉
+  断点接着跑。想强制重跑某一对，把 `output/$DAY/detections/` 里它的 `.h5` 和 `.csv` 删掉
 
 **耗时参考**：处理速度大致是1:1实时（1小时录制约需1小时出头），加上每对约1分钟的
 固定开销（模型加载、偏移估计）。一整天的数据要连续跑十几个小时。
 
-## 步骤3：跟踪（必做）
+## 步骤3：批量跟踪
 
-一条命令处理 `pretrained/` 下全部检测结果，每个 `<name>.csv` 生成一个
+一条命令处理 `detections/` 下全部检测结果，每个 `<name>.csv` 在 `tracks/` 下生成一个
 `<name>_tracks.csv`：
 
 ```bash
-python tracking_pretrained.py --input_dir bin/$DAY/pretrained
+python tracking_pretrained.py --day $DAY
 ```
 
 - 只用CPU，不占GPU。半小时左右的一对约1–2分钟，9月18日全天66对实测约45分钟
 - 会占满多个CPU核，而批量检测的瓶颈正好是CPU解码pcap，所以**等步骤2跑完再跑**；
   同时跑不会出错，只是两边都变慢
 - 已经有 `_tracks.csv` 的文件会自动跳过；改了跟踪参数想全部重跑，加 `--overwrite`
-- 只想跟踪单个文件：`--input bin/$DAY/pretrained/<name>.csv`，会打印更详细的统计
+- 只想跟踪单个文件：`--input output/$DAY/detections/<name>.csv`，会打印更详细的统计
   （每类轨迹数、中位速度等）
 
 ## 步骤4（可选）：背景底图 + 可视化视频
@@ -206,21 +224,16 @@ python tracking_pretrained.py --input_dir bin/$DAY/pretrained
    滤掉
 3. 把两张底图**拼接**成一张（重叠区域按同一网格去重）
 
-一天只需要做一张，当天所有视频共用。挑当天任意一对**重叠时间超过30秒**、已经跑完检测
-的 pcap 对：
+一天只需要做一张，当天所有视频共用：
 
 ```bash
-python extract_background.py \
-  --h5 bin/$DAY/pretrained/<name>.h5 \
-  --source_folder pcap/$DAY/one --target_folder pcap/$DAY/two \
-  --merge_matrix_path bin/$DAY/merge_matrix.npy \
-  --source_ground_matrix_path bin/$DAY/source_ground_matrix.npy \
-  --target_ground_matrix_path bin/$DAY/target_ground_matrix.npy \
-  --cache_dir bin/$DAY/ts_cache --output bin/$DAY/background.npy
+python extract_background.py --day $DAY
 ```
 
-只用CPU，大约半分钟，可以在批量检测还在跑的时候运行。`--h5` 只是用来读出这一对用的
-是哪两个 pcap 文件。如果打印 `[提示] pcap重叠部分只够取 N 帧`，说明这一对太短，换一对。
+它会从 `detections/` 里自动挑**最大的那个 h5** 对应的 pcap 对（通常就是重叠最长的，
+足够取30秒）。想指定某一对，加 `--h5 output/$DAY/detections/<name>.h5`；`--h5` 只是用来
+读出这一对用的是哪两个 pcap 文件。如果打印 `[提示] pcap重叠部分只够取 N 帧`，说明这一对
+太短，换一对。只用CPU，大约半分钟，可以在批量检测还在跑的时候运行。
 
 可调参数（一般用默认值就行）：
 
@@ -238,16 +251,15 @@ python extract_background.py \
 挑想看的那一对：
 
 ```bash
-# 轨迹视频（框 + 轨迹ID + 尾迹 + 速度），输出 <name>_tracks_bev.mp4
-python visualize_tracks_bev.py \
-  --tracks_csv bin/$DAY/pretrained/<name>_tracks.csv \
-  --input_h5 bin/$DAY/pretrained/<name>.h5
+# 轨迹视频（框 + 轨迹ID + 尾迹 + 速度），输出 videos/<name>_tracks_bev.mp4
+# 框内点云自动从 detections/ 里同名的 h5 读
+python visualize_tracks_bev.py --tracks_csv output/$DAY/tracks/<name>_tracks.csv
 
-# 检测视频（只有检测框，不含跟踪），输出 <name>_bev.mp4
-python visualize_bev.py --input_h5 bin/$DAY/pretrained/<name>.h5
+# 检测视频（只有检测框，不含跟踪），输出 videos/<name>_bev.mp4
+python visualize_bev.py --input_h5 output/$DAY/detections/<name>.h5
 ```
 
-两个脚本都会**自动找到** `bin/$DAY/background.npy` 当底图，启动时打印
+两个脚本都会**自动找到** `output/$DAY/background/background.npy` 当底图，启动时打印
 `背景底图: .../background.npy (xxxxx 点)`。没找到会提示跳过，视频里就没有底图。也可以用
 `--background <路径>` 手动指定，或 `--no_background` 关掉。
 
@@ -262,16 +274,16 @@ python visualize_bev.py --input_h5 bin/$DAY/pretrained/<name>.h5
 **报错 `CUDA error: illegal memory access` / `device-side assert triggered`**
 几乎肯定是同时有不止一个进程在用GPU。用 `nvidia-smi` 看看是不是还开着另一个任务（配准、
 批量检测，甚至别的项目的训练任务）。确认只有一个进程在用GPU之后，检查
-`bin/$DAY/pretrained/` 里有没有异常小的 `.h5`（几KB的是崩溃留下的残留），删掉后重新跑
+`output/$DAY/detections/` 里有没有异常小的 `.h5`（几KB的是崩溃留下的残留），删掉后重新跑
 同一条批处理命令即可。
 
 **视频里两台雷达重叠的区域，同一辆车/同一个人变成了一前一后两个框**
 几乎都是这一对用的时间偏移不对：两台雷达看到的是不同时刻的同一个目标，位置错开，
 融合时匹配不上，就成了两个单雷达框（运动的目标才会错开，停着的不会）。排查步骤：
 
-1. 看这个h5当初用的偏移：
-   `python -c "import h5py,hdf5plugin; print(h5py.File('bin/$DAY/pretrained/<name>.h5','r').attrs['time_offset_us'])"`
-2. 和 `bin/$DAY/offsets/<name>_offset.json` 里的估计值、前后相邻几对的偏移比一比。
+1. 看这个h5当初用的偏移（正常情况下和 offset json 里的 `offset_used_us` 一样）：
+   `python -c "import h5py,hdf5plugin; print(h5py.File('output/$DAY/detections/<name>.h5','r').attrs['time_offset_us'])"`
+2. 和 `output/$DAY/offsets/<name>_offset.json` 里的估计值、前后相邻几对的偏移比一比。
    重新跑一遍同一条批处理命令也行：已存在的h5如果和当前该用的偏移差超过50ms，会打印
    `警告: 这个h5用的时间偏移是 ...`，最后汇总列出。
 3. 不确定哪个偏移对，就用 `pipeline_pretrained.py --time_offset_us <候选值>` 把这一对
@@ -282,7 +294,7 @@ python visualize_bev.py --input_h5 bin/$DAY/pretrained/<name>.h5
    有 `override_us` 的对，批处理一律用这个值，`--force_offset` 也不会覆盖它。
 
 9月18日实际遇到过：071456946753 这一对的h5是用旧默认值0.9s跑的（应为+0.52s），重叠区
-大量车辆被拆成两个，已按上面的步骤修好，旧文件备份在 `bin/2025-09-18/_stale_071456_offset0.9s/`。
+大量车辆被拆成两个，已按上面的步骤修好，旧文件备份在 `output/2025-09-18/_stale_071456_offset0.9s/`。
 短 pcap 对尤其要留意：配对帧不到25帧时自动估计会被判"不可信"改用插值，而插值不一定准
 （这一对插值得 +0.224s，正确值是 +0.52s）。
 
