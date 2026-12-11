@@ -1,6 +1,6 @@
 """批量流水线：预训练模型检测版
 
-自动扫描pcap文件夹、配对时间重叠的双雷达文件、逐对调用 pipeline_pretrained.py。
+自动扫描pcap文件夹、配对时间重叠的双雷达文件、逐对调用 detect_pair.py。
 pcap 扫描与配对逻辑在 src/utils/pcap_pairs.py（搬自旧流程，选出的文件对与旧流程完全一致）。
 
 模型只加载一次的常驻模式请用 --in_process（默认），逐对起子进程请用 --subprocess。
@@ -259,7 +259,7 @@ def annotate_offset_jsons(pairs, result, forced_methods, args):
 
 def build_cli_args(one_file, two_file, output_h5_path, args, offset=None):
     time_offset_us, slope_ppm = offset if offset else (None, 0.0)
-    """构造 pipeline_pretrained.py 的命令行参数"""
+    """构造 detect_pair.py 的命令行参数"""
     return [
         '--source_pcap_path', one_file['pcap_path'],
         '--source_json_path', one_file['json_path'],
@@ -326,9 +326,9 @@ def report_stale(stale):
 
 def run_in_process(pairs, args, offsets=None):
     """在当前进程里跑完所有文件对 —— 模型只加载一次，省掉每对约20秒的初始化。"""
-    import pipeline_pretrained
+    import detect_pair
 
-    parser = pipeline_pretrained.build_parser()
+    parser = detect_pair.build_parser()
     success = failed = skipped = 0
     stale = []
 
@@ -357,7 +357,7 @@ def run_in_process(pairs, args, offsets=None):
             one_file, two_file, output_h5_path, args,
             (offsets or {}).get(output_filename)))
         try:
-            pipeline_pretrained.main(pair_args)
+            detect_pair.main(pair_args)
             success += 1
         except Exception as e:
             import traceback
@@ -393,7 +393,7 @@ def run_subprocess(pairs, args, offsets=None):
             print("  [DRY RUN] 跳过实际处理")
             continue
 
-        cmd = ['python', 'pipeline_pretrained.py'] + \
+        cmd = ['python', 'detect_pair.py'] + \
               build_cli_args(one_file, two_file, output_h5_path, args,
                              (offsets or {}).get(output_filename))
         try:

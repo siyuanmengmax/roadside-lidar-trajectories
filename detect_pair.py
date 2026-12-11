@@ -5,7 +5,7 @@
 2. 晚融合：两台雷达各自在自身地面坐标系推理，再在世界系做框级融合
 3. h5 只保存落在检测框内的点，体积比旧流程小两个数量级
 
-输出格式与旧流程保持一致，下游 tracking_pretrained.py / visualize_bev.py 直接读取。
+输出格式与旧流程保持一致，下游 track.py / render_detections_video.py 直接读取。
 """
 
 import os

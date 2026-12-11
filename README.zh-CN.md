@@ -56,17 +56,17 @@ DAY=2025-09-18
 
 # 1. 配准：自动挑一对 pcap、取一帧，弹出 Open3D 窗口人工确认。
 #    --angle/--x_offset/--y_offset 是初始猜测，对不上就改数字并加 --redo 重跑
-python registration.py --day $DAY --angle 140 --x_offset 1 --y_offset 12
+python register.py --day $DAY --angle 140 --x_offset 1 --y_offset 12
 
 # 2. 批量检测（先加 --limit 2 试跑）
-python batch_pretrained.py --day $DAY --auto_offset --yes
+python detect.py --day $DAY --auto_offset --yes
 
 # 3. 批量跟踪
-python tracking_pretrained.py --day $DAY
+python track.py --day $DAY
 
 # 4.（可选）当天背景底图（一天一张）→ 视频（一次一个文件）
 python extract_background.py --day $DAY
-python visualize_tracks_bev.py --tracks_csv output/$DAY/tracks/<name>_tracks.csv
+python render_tracks_video.py --tracks_csv output/$DAY/tracks/<name>_tracks.csv
 ```
 
 两条硬性要求：
@@ -97,14 +97,14 @@ h5 只存框内的点，不存全场点云，所以体积比全量点云小两�
 ## 目录结构
 
 ```
-registration.py            配准：生成 merge_matrix + 两个 ground_matrix
-batch_pretrained.py        批量检测入口：扫描配对 pcap、估计偏移、逐对调用下面的单对流程
-pipeline_pretrained.py     单对 pcap 的检测流水线
-estimate_time_offset.py    双雷达时间偏移估计
-extract_background.py      两台雷达各自的静态底图 + 拼接
-tracking_pretrained.py     bbox 跟踪
-visualize_tracks_bev.py    轨迹视频
-visualize_bev.py           检测视频（无跟踪）
+register.py                步骤1 配准：生成 merge_matrix + 两个 ground_matrix
+detect.py                  步骤2 批量检测：扫描配对 pcap、估计偏移、逐对检测
+detect_pair.py             单对 pcap 的检测（detect.py 调用）
+estimate_time_offset.py    双雷达时间偏移估计（detect.py 调用）
+track.py                   步骤3 bbox 跟踪
+extract_background.py      步骤4 两台雷达各自的静态底图 + 拼接
+render_tracks_video.py     步骤4 轨迹视频
+render_detections_video.py 步骤4 检测视频（无跟踪）
 src/
   utils/pcap_reader.py     双雷达 pcap 读取、时间对齐（带时间戳索引缓存）
   utils/pcap_pairs.py      按文件名时间给两台雷达的 pcap 配对
@@ -128,7 +128,7 @@ GPU 推理本身只占约 1/4。
 
 ## 已知问题
 
-- **轨迹碎片化**：车辆被遮挡几帧后可能断成两条轨迹，可以调大 `tracking_pretrained.py`
+- **轨迹碎片化**：车辆被遮挡几帧后可能断成两条轨迹，可以调大 `track.py`
   的 `--max_age`。跟踪器的关联距离门限和最大速度都按类别设定（行人 0.6m、4 m/s；
   小车 3m、30 m/s；见 `src/tracking/bbox_tracker.py`），防止误关联把速度估计带偏。
 - **source 雷达覆盖小**：它的视野被建筑遮挡，检出量约为 target 雷达的 1/4。

@@ -64,17 +64,17 @@ DAY=2025-09-18
 # 1. Registration: picks a pcap pair automatically, decodes one frame, and opens
 #    Open3D windows for visual confirmation. --angle/--x_offset/--y_offset are the
 #    initial guess; if the clouds do not line up, change them and re-run with --redo
-python registration.py --day $DAY --angle 140 --x_offset 1 --y_offset 12
+python register.py --day $DAY --angle 140 --x_offset 1 --y_offset 12
 
 # 2. Batch detection (try --limit 2 first)
-python batch_pretrained.py --day $DAY --auto_offset --yes
+python detect.py --day $DAY --auto_offset --yes
 
 # 3. Tracking, for every detection file at once
-python tracking_pretrained.py --day $DAY
+python track.py --day $DAY
 
 # 4. (optional) background map for the day (one per day) -> video (one file at a time)
 python extract_background.py --day $DAY
-python visualize_tracks_bev.py --tracks_csv output/$DAY/tracks/<name>_tracks.csv
+python render_tracks_video.py --tracks_csv output/$DAY/tracks/<name>_tracks.csv
 ```
 
 Pairs that are already processed are skipped, so an interrupted batch run resumes by
@@ -113,14 +113,14 @@ built by `extract_background.py`.
 ## Repository layout
 
 ```
-registration.py            registration: writes merge_matrix + two ground_matrix files
-batch_pretrained.py        batch entry point: pairs pcaps, estimates offsets, runs each pair
-pipeline_pretrained.py     detection pipeline for a single pcap pair
-estimate_time_offset.py    time-offset estimation between the two LiDARs
-extract_background.py      per-LiDAR static background maps, merged into one
-tracking_pretrained.py     bbox tracking
-visualize_tracks_bev.py    track video
-visualize_bev.py           detection video (no tracking)
+register.py                step 1, registration: writes merge_matrix + two ground_matrix files
+detect.py                  step 2, batch detection: pairs pcaps, estimates offsets, runs each pair
+detect_pair.py             detection for a single pcap pair (called by detect.py)
+estimate_time_offset.py    time-offset estimation between the two LiDARs (called by detect.py)
+track.py                   step 3, bbox tracking
+extract_background.py      step 4, per-LiDAR static background maps, merged into one
+render_tracks_video.py     step 4, track video
+render_detections_video.py step 4, detection video (no tracking)
 src/
   utils/pcap_reader.py     dual-LiDAR pcap reading and time alignment (with a timestamp index cache)
   utils/pcap_pairs.py      pairs pcaps of the two LiDARs by the times in their file names
@@ -147,7 +147,7 @@ the bottleneck; the GPU is busy only about a quarter of the time.
 ## Known issues
 
 - **Track fragmentation.** A vehicle occluded for a few frames may be split into two
-  tracks; raising `--max_age` in `tracking_pretrained.py` helps. The tracker's
+  tracks; raising `--max_age` in `track.py` helps. The tracker's
   association distance and maximum speed are set per class (pedestrian 0.6 m and
   4 m/s; small vehicle 3 m and 30 m/s; see `src/tracking/bbox_tracker.py`), so that
   a wrong association cannot drive the velocity estimate away.

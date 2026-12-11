@@ -1,4 +1,4 @@
-"""基于检测框的轻量跟踪：读 pipeline_pretrained.py 的输出，产出轨迹
+"""基于检测框的轻量跟踪：读 detect_pair.py 的输出，产出轨迹
 
 输入：<name>.csv 或 <name>.h5（bboxes 组），二者schema一致
 输出：<name>_tracks.csv，每行是某帧某条轨迹的状态，含速度估计（SSM 需要）

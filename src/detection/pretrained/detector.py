@@ -35,7 +35,7 @@ def resolve_openpcdet_root(path=None):
 # nuScenes 激光雷达离地高度，模型的z回归是照这个学的
 NUSCENES_LIDAR_HEIGHT = 1.84
 
-# nuScenes 10类 -> 本项目标签(见 visualize_bev.py 的 CLASS_NAMES)
+# nuScenes 10类 -> 本项目标签(见 render_detections_video.py 的 CLASS_NAMES)
 # 0=person 1=bicycle 2=small vehicle 3=large vehicle 4=other
 NUSCENES_TO_PROJECT = {
     'pedestrian': 0,

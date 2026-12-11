@@ -13,7 +13,7 @@ import numpy as np
 from src.detection.pretrained.fusion import bev_iou
 
 # label: 0=person, 1=bicycle, 2=small vehicle, 3=large vehicle, 4=other
-# （对应 tracking_pretrained.py 里的 CLASS_NAMES）
+# （对应 track.py 里的 CLASS_NAMES）
 
 # 关联距离兜底（米）。原先所有类别统一 2.0m 对行人过宽松——正常人一帧(0.1s)
 # 位移约12-20cm，2m相当于允许瞬间关联到20m/s外的检测，一旦误关联会带偏恒速

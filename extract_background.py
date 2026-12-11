@@ -2,9 +2,9 @@
 
 背景来源本来靠"借用"旧背景建模流程留下的 bin/pipeline/<name>.h5（同一对pcap的
 全量点云）。但项目已经转向预训练检测，不再跑旧流程，新处理的每一对都没有这个
-可借用的文件（见 visualize_bev.py / visualize_tracks_bev.py 的 find_background_h5）。
+可借用的文件（见 render_detections_video.py / render_tracks_video.py 的 find_background_h5）。
 
-这个脚本不跑检测、不跑背景建模，只解码一帧原始点云、做和 pipeline_pretrained.py
+这个脚本不跑检测、不跑背景建模，只解码一帧原始点云、做和 detect_pair.py
 完全一样的坐标变换（source_ground -> merge_matrix -> 世界系；target_ground 本身
 就是世界系），拼成一份 (N,2) 的 xy 点，缓存成 .npy。跟旧流程背景的区别是：这一帧
 里恰好在动的目标（车/人）也会被当成静态点画出来，不如旧流程干净，但足够看出路面/
@@ -52,7 +52,7 @@ def resolve_paths_from_h5(h5_path, search_dirs):
         target_pcap = hf.attrs.get('target_pcap')
     if not source_pcap or not target_pcap:
         raise ValueError(f"{h5_path} 的 attrs 里没有 source_pcap/target_pcap，"
-                         "可能不是 pipeline_pretrained.py 的输出，改用显式参数指定路径")
+                         "可能不是 detect_pair.py 的输出，改用显式参数指定路径")
 
     source_pcap_path, source_json_path = find_pcap_json(source_pcap, search_dirs)
     target_pcap_path, target_json_path = find_pcap_json(target_pcap, search_dirs)
@@ -98,9 +98,9 @@ def extract_background_maps(source_pcap_path, source_json_path, target_pcap_path
 
     :return: dict(source=(N,2), target=(M,2), merged=(K,2))
     """
-    # 延迟导入：pipeline_pretrained 会连带导入 PretrainedDetector（torch/OpenPCDet），
+    # 延迟导入：detect_pair 会连带导入 PretrainedDetector（torch/OpenPCDet），
     # 只有真正要抽帧时才付这个加载成本（只做CPU解码+坐标变换，不占GPU）
-    from pipeline_pretrained import CachedDualLidarPcapReader, build_frame_points, INPUT_COLUMNS
+    from detect_pair import CachedDualLidarPcapReader, build_frame_points, INPUT_COLUMNS
 
     # keep_pair：被跳过的帧不做XYZLut投影，跳帧几乎不花时间
     reader = CachedDualLidarPcapReader(

@@ -118,11 +118,11 @@ offset json 里 `method` 的取值：
 
 ## 步骤1：配准两台雷达
 
-配准只需要两台雷达**同一时刻的一帧**点云，`registration.py` 直接读这一天的 pcap 文件夹。
+配准只需要两台雷达**同一时刻的一帧**点云，`register.py` 直接读这一天的 pcap 文件夹。
 初始值在命令行里给，**不用改代码**：
 
 ```bash
-python registration.py --day $DAY --angle 140 --x_offset 1 --y_offset 12
+python register.py --day $DAY --angle 140 --x_offset 1 --y_offset 12
 ```
 
 脚本会自动：
@@ -154,7 +154,7 @@ python registration.py --day $DAY --angle 140 --x_offset 1 --y_offset 12
 **红蓝对不上时**，改命令行里的数字，**加 `--redo`** 重跑：
 
 ```bash
-python registration.py --day $DAY --angle 130 --x_offset 2 --y_offset 10 --redo
+python register.py --day $DAY --angle 130 --x_offset 2 --y_offset 10 --redo
 ```
 
 - `--redo`：忽略已经存在的 `merge_matrix.npy`，用新的初始值重新配准（地面拟合沿用，
@@ -180,7 +180,7 @@ python registration.py --day $DAY --angle 130 --x_offset 2 --y_offset 10 --redo
 先小范围试跑2对，确认没有报错：
 
 ```bash
-python batch_pretrained.py --day $DAY --auto_offset --limit 2 --yes
+python detect.py --day $DAY --auto_offset --limit 2 --yes
 ```
 
 确认没问题后，**去掉 `--limit 2`** 再执行一次，就会处理这一天全部的 pcap 对。
@@ -200,7 +200,7 @@ python batch_pretrained.py --day $DAY --auto_offset --limit 2 --yes
 `<name>_tracks.csv`：
 
 ```bash
-python tracking_pretrained.py --day $DAY
+python track.py --day $DAY
 ```
 
 - 只用CPU，不占GPU。半小时左右的一对约1–2分钟，9月18日全天66对实测约45分钟
@@ -253,10 +253,10 @@ python extract_background.py --day $DAY
 ```bash
 # 轨迹视频（框 + 轨迹ID + 尾迹 + 速度），输出 videos/<name>_tracks_bev.mp4
 # 框内点云自动从 detections/ 里同名的 h5 读
-python visualize_tracks_bev.py --tracks_csv output/$DAY/tracks/<name>_tracks.csv
+python render_tracks_video.py --tracks_csv output/$DAY/tracks/<name>_tracks.csv
 
 # 检测视频（只有检测框，不含跟踪），输出 videos/<name>_bev.mp4
-python visualize_bev.py --input_h5 output/$DAY/detections/<name>.h5
+python render_detections_video.py --input_h5 output/$DAY/detections/<name>.h5
 ```
 
 两个脚本都会**自动找到** `output/$DAY/background/background.npy` 当底图，启动时打印
@@ -286,7 +286,7 @@ python visualize_bev.py --input_h5 output/$DAY/detections/<name>.h5
 2. 和 `output/$DAY/offsets/<name>_offset.json` 里的估计值、前后相邻几对的偏移比一比。
    重新跑一遍同一条批处理命令也行：已存在的h5如果和当前该用的偏移差超过50ms，会打印
    `警告: 这个h5用的时间偏移是 ...`，最后汇总列出。
-3. 不确定哪个偏移对，就用 `pipeline_pretrained.py --time_offset_us <候选值>` 把这一对
+3. 不确定哪个偏移对，就用 `detect_pair.py --time_offset_us <候选值>` 把这一对
    用几个候选偏移各跑一遍（输出到临时目录），比较CSV里 `num_sensors == 2` 的比例：
    偏移对了，这个比例明显最高（9月18日正常是 20–30%），重复框最少。
 4. 确定之后，在这一对的 offset json 里加一行 `"override_us": <微秒>`（可再加一行
