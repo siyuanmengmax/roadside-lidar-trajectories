@@ -18,7 +18,7 @@ import pandas as pd
 
 from src.utils.io import ensure_directory, transform_pcd
 from src.utils.reliability import calculate_reliability
-from src.detection.pretrained import (
+from src.detection import (
     PretrainedDetector,
     late_fuse,
     assign_points_to_boxes,

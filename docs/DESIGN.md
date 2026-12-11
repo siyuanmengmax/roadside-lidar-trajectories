@@ -67,7 +67,7 @@ pcap（两台雷达）
 冲突严重。
 
 OpenPCDet 0.6 还在用 numpy 2 已经删掉的 `np.int` 等别名。
-`src/detection/pretrained/detector.py` 里的 `_install_numpy_aliases()` 会在导入时把
+`src/detection/detector.py` 里的 `_install_numpy_aliases()` 会在导入时把
 这些别名补回去，所以不需要改 OpenPCDet 本身的代码。
 
 ### 模型：VoxelNeXt（nuScenes）
@@ -214,7 +214,7 @@ h5 里仍然保存框内的点，以后如果要回到多点方法，不用重�
 
 ### 怎么估计
 
-`estimate_time_offset.py` 把两个 pcap 各自解码、推理**一次**，缓存带时间戳的框；之后对
+`src/detection/time_offset.py` 把两个 pcap 各自解码、推理**一次**，缓存带时间戳的框；之后对
 每个候选偏移只做框匹配打分，所以扫几百个候选也只要几秒。
 
 打分用的是**运动目标**的跨雷达匹配数，而不是全部目标。静态目标在任何偏移下都重合，

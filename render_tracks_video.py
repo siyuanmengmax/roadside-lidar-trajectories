@@ -1,6 +1,6 @@
 """跟踪结果的BEV视频：检测框 + 轨迹ID + 历史轨迹尾迹 + 速度
 
-因为 detect_pair.py 只保存框内点，没有底图时画面只剩框。底图由
+因为 src/detection/pair_pipeline.py 只保存框内点，没有底图时画面只剩框。底图由
 extract_background.py 生成（两台雷达各自多帧累积出静态底图，再拼接成一张），
 默认按目录约定自动探测，也可以用 --background 显式指定。
 

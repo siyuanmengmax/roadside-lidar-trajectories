@@ -99,22 +99,23 @@ h5 只存框内的点，不存全场点云，所以体积比全量点云小两�
 ```
 register.py                步骤1 配准：生成 merge_matrix + 两个 ground_matrix
 detect.py                  步骤2 批量检测：扫描配对 pcap、估计偏移、逐对检测
-detect_pair.py             单对 pcap 的检测（detect.py 调用）
-estimate_time_offset.py    双雷达时间偏移估计（detect.py 调用）
 track.py                   步骤3 bbox 跟踪
 extract_background.py      步骤4 两台雷达各自的静态底图 + 拼接
 render_tracks_video.py     步骤4 轨迹视频
 render_detections_video.py 步骤4 检测视频（无跟踪）
 src/
-  utils/pcap_reader.py     双雷达 pcap 读取、时间对齐（带时间戳索引缓存）
-  utils/pcap_pairs.py      按文件名时间给两台雷达的 pcap 配对
-  utils/reliability.py     单点可靠度模型
-  utils/layout.py          目录约定：--day <日期> 推出 raw/、output/ 下的所有路径
-  preprocessing/           地面拟合、配准
-  detection/pretrained/    OpenPCDet 检测器封装、框级晚融合
-  tracking/bbox_tracker.py 恒速卡尔曼 + IoU/距离关联
-  data_collection/         录制 pcap 的脚本（ROS / Ouster SDK）
-docs/DESIGN.md             设计决策、参数、实测结果、已知问题
+  detection/detector.py        OpenPCDet VoxelNeXt 模型封装
+  detection/fusion.py          两台雷达的框级晚融合
+  detection/pair_pipeline.py   单对 pcap 的检测流程（detect.py 调用）
+  detection/time_offset.py     双雷达时间偏移估计（detect.py 调用）
+  tracking/bbox_tracker.py     匀速卡尔曼滤波 + IoU/距离关联
+  preprocessing/               地面拟合、配准
+  utils/pcap_reader.py         双雷达 pcap 读取、时间对齐（带时间戳索引缓存）
+  utils/pcap_pairs.py          按文件名时间给两台雷达的 pcap 配对
+  utils/reliability.py         单点可靠度模型
+  utils/layout.py              目录约定：--day <日期> 推出 raw/、output/ 下的所有路径
+  data_collection/             pcap 录制脚本（ROS / Ouster SDK）
+docs/DESIGN.md             设计决策、参数、实测数据、已知问题
 NEW_DAY_GUIDE.md           处理新一天数据的操作手册
 ```
 

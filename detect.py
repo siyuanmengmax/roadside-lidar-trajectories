@@ -1,6 +1,6 @@
 """批量流水线：预训练模型检测版
 
-自动扫描pcap文件夹、配对时间重叠的双雷达文件、逐对调用 detect_pair.py。
+自动扫描pcap文件夹、配对时间重叠的双雷达文件、逐对调用 src/detection/pair_pipeline.py。
 pcap 扫描与配对逻辑在 src/utils/pcap_pairs.py（搬自旧流程，选出的文件对与旧流程完全一致）。
 
 模型只加载一次的常驻模式请用 --in_process（默认），逐对起子进程请用 --subprocess。
@@ -16,6 +16,8 @@ import numpy as np
 
 from src.utils.pcap_pairs import scan_pcap_folder, find_overlapping_pairs, get_output_filename
 from src.utils.layout import fill_paths
+
+REPO_ROOT = os.path.dirname(os.path.abspath(__file__))
 
 
 def offset_json_path(one_file, two_file, args):
@@ -43,7 +45,7 @@ def estimate_offsets_for(pairs, args):
         pair_time: {name: 录制时刻（epoch秒）}，插值用重叠区中点
     """
     import json
-    import estimate_time_offset as ETO
+    from src.detection import time_offset as ETO
 
     os.makedirs(args.offset_dir, exist_ok=True)
     estimates = {}       # name -> (offset_us, slope_ppm, ok)
@@ -122,7 +124,7 @@ def estimate_offsets_for(pairs, args):
 
         try:
             if detector is None:
-                from src.detection.pretrained import PretrainedDetector
+                from src.detection import PretrainedDetector
                 detector = PretrainedDetector(
                     cfg_file=args.cfg_file, ckpt_path=args.ckpt_path,
                     openpcdet_root=args.openpcdet_root,
@@ -259,7 +261,7 @@ def annotate_offset_jsons(pairs, result, forced_methods, args):
 
 def build_cli_args(one_file, two_file, output_h5_path, args, offset=None):
     time_offset_us, slope_ppm = offset if offset else (None, 0.0)
-    """构造 detect_pair.py 的命令行参数"""
+    """构造 src/detection/pair_pipeline.py 的命令行参数"""
     return [
         '--source_pcap_path', one_file['pcap_path'],
         '--source_json_path', one_file['json_path'],
@@ -326,9 +328,9 @@ def report_stale(stale):
 
 def run_in_process(pairs, args, offsets=None):
     """在当前进程里跑完所有文件对 —— 模型只加载一次，省掉每对约20秒的初始化。"""
-    import detect_pair
+    from src.detection import pair_pipeline
 
-    parser = detect_pair.build_parser()
+    parser = pair_pipeline.build_parser()
     success = failed = skipped = 0
     stale = []
 
@@ -357,7 +359,7 @@ def run_in_process(pairs, args, offsets=None):
             one_file, two_file, output_h5_path, args,
             (offsets or {}).get(output_filename)))
         try:
-            detect_pair.main(pair_args)
+            pair_pipeline.main(pair_args)
             success += 1
         except Exception as e:
             import traceback
@@ -393,11 +395,14 @@ def run_subprocess(pairs, args, offsets=None):
             print("  [DRY RUN] 跳过实际处理")
             continue
 
-        cmd = ['python', 'detect_pair.py'] + \
+        cmd = [sys.executable, '-m', 'src.detection.pair_pipeline'] + \
               build_cli_args(one_file, two_file, output_h5_path, args,
                              (offsets or {}).get(output_filename))
+        # 用 -m 运行需要能找到 src 包；工作目录不变（命令里的相对路径照常解析）
+        env = dict(os.environ)
+        env['PYTHONPATH'] = REPO_ROOT + (os.pathsep + env['PYTHONPATH'] if env.get('PYTHONPATH') else '')
         try:
-            subprocess.run(cmd, check=True)
+            subprocess.run(cmd, check=True, env=env)
             success += 1
         except subprocess.CalledProcessError as e:
             print(f"  处理失败: {e}")
@@ -554,7 +559,7 @@ def main(args):
     if not args.dry_run:
         # 启动时就确定 OpenPCDet 路径，找不到立刻报错，而不是跑到加载模型时才失败；
         # 解析后的绝对路径会原样传给子进程
-        from src.detection.pretrained import resolve_openpcdet_root
+        from src.detection import resolve_openpcdet_root
         args.openpcdet_root = resolve_openpcdet_root(args.openpcdet_root)
     if not (0 <= args.shard < args.num_shards):
         raise ValueError(f"--shard 必须在 [0, --num_shards) 内，"

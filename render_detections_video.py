@@ -46,7 +46,7 @@ def load_background(path, max_points=150000):
     - .npy：extract_background.py 从原始pcap抽的单帧全量点云（无背景建模，
       动态目标也会混进去，但胜在任何pair都能生成，不需要旧流程）
 
-    detect_pair.py 的输出只存框内点（省磁盘），所以本脚本单独画的
+    src/detection/pair_pipeline.py 的输出只存框内点（省磁盘），所以本脚本单独画的
     'cluster_id == -1' 背景点在预训练流程的h5里永远是空的，画面除了框内目标
     什么都没有，缺少道路/路口的空间参照，因此需要借用别处的全量点云。
     """

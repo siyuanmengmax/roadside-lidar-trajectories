@@ -286,9 +286,21 @@ python render_detections_video.py --input_h5 output/$DAY/detections/<name>.h5
 2. 和 `output/$DAY/offsets/<name>_offset.json` 里的估计值、前后相邻几对的偏移比一比。
    重新跑一遍同一条批处理命令也行：已存在的h5如果和当前该用的偏移差超过50ms，会打印
    `警告: 这个h5用的时间偏移是 ...`，最后汇总列出。
-3. 不确定哪个偏移对，就用 `detect_pair.py --time_offset_us <候选值>` 把这一对
-   用几个候选偏移各跑一遍（输出到临时目录），比较CSV里 `num_sensors == 2` 的比例：
-   偏移对了，这个比例明显最高（9月18日正常是 20–30%），重复框最少。
+3. 不确定哪个偏移对，就把这一对用几个候选偏移各跑一遍（输出到临时目录），比较CSV里
+   `num_sensors == 2` 的比例：偏移对了，这个比例明显最高（9月18日正常是 20–30%），重复框
+   最少。单独跑一对用下面的命令（pcap/json 文件名可以从这一对的 offset json 或 h5 属性里看到；
+   json 是同一台雷达同一时间段的那个）：
+   ```bash
+   python -m src.detection.pair_pipeline \
+     --source_pcap_path raw/$DAY/source/<source>.pcap --source_json_path raw/$DAY/source/<source>.json \
+     --target_pcap_path raw/$DAY/target/<target>.pcap --target_json_path raw/$DAY/target/<target>.json \
+     --merge_matrix_path output/$DAY/registration/merge_matrix.npy \
+     --source_ground_matrix_path output/$DAY/registration/source_ground_matrix.npy \
+     --target_ground_matrix_path output/$DAY/registration/target_ground_matrix.npy \
+     --cache_dir output/$DAY/ts_cache \
+     --output_folder_path /tmp/offset_test --output_hdf5_path /tmp/offset_test/off_520000.h5 \
+     --time_offset_us 520000
+   ```
 4. 确定之后，在这一对的 offset json 里加一行 `"override_us": <微秒>`（可再加一行
    `"override_note"` 写明依据），删掉旧的 h5/csv/_tracks.csv/视频，重跑批处理命令。
    有 `override_us` 的对，批处理一律用这个值，`--force_offset` 也不会覆盖它。

@@ -10,7 +10,7 @@ tracker归并回一个object。换成预训练检测器后每个目标直接给�
 
 import numpy as np
 
-from src.detection.pretrained.fusion import bev_iou
+from src.detection.fusion import bev_iou
 
 # label: 0=person, 1=bicycle, 2=small vehicle, 3=large vehicle, 4=other
 # （对应 track.py 里的 CLASS_NAMES）

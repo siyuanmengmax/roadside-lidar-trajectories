@@ -11,12 +11,12 @@ def load_frame_from_pcap(args):
     """直接从pcap文件夹里自动挑一对有时间重叠的pcap，解码其中一帧。
 
     配准只需要一帧，不用再把pcap转成成千上万个.bin。解码用的是检测流程
-    (detect_pair.py) 同一个读取器，配准看到的点云跟检测时完全一致。
+    (src/detection/pair_pipeline.py) 同一个读取器，配准看到的点云跟检测时完全一致。
     这里不加时间偏移：配准靠的是建筑/地面等静态结构，两台雷达差零点几秒没有影响。
     """
     from src.utils.pcap_pairs import scan_pcap_folder, find_overlapping_pairs
     from src.utils.pcap_reader import CachedDualLidarPcapReader
-    from detect_pair import INPUT_COLUMNS
+    from src.detection.pair_pipeline import INPUT_COLUMNS
 
     pairs = find_overlapping_pairs(scan_pcap_folder(args.source_folder),
                                    scan_pcap_folder(args.target_folder))

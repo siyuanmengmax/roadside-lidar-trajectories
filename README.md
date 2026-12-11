@@ -115,21 +115,22 @@ built by `extract_background.py`.
 ```
 register.py                step 1, registration: writes merge_matrix + two ground_matrix files
 detect.py                  step 2, batch detection: pairs pcaps, estimates offsets, runs each pair
-detect_pair.py             detection for a single pcap pair (called by detect.py)
-estimate_time_offset.py    time-offset estimation between the two LiDARs (called by detect.py)
 track.py                   step 3, bbox tracking
 extract_background.py      step 4, per-LiDAR static background maps, merged into one
 render_tracks_video.py     step 4, track video
 render_detections_video.py step 4, detection video (no tracking)
 src/
-  utils/pcap_reader.py     dual-LiDAR pcap reading and time alignment (with a timestamp index cache)
-  utils/pcap_pairs.py      pairs pcaps of the two LiDARs by the times in their file names
-  utils/reliability.py     per-point reliability model
-  utils/layout.py          directory conventions: derives every raw/ and output/ path from --day
-  preprocessing/           ground fitting, registration
-  detection/pretrained/    OpenPCDet detector wrapper, box-level late fusion
-  tracking/bbox_tracker.py constant-velocity Kalman filter + IoU/distance association
-  data_collection/         pcap recording scripts (ROS / Ouster SDK)
+  detection/detector.py        OpenPCDet VoxelNeXt wrapper
+  detection/fusion.py          box-level late fusion of the two LiDARs
+  detection/pair_pipeline.py   detection for a single pcap pair (called by detect.py)
+  detection/time_offset.py     time-offset estimation between the two LiDARs (called by detect.py)
+  tracking/bbox_tracker.py     constant-velocity Kalman filter + IoU/distance association
+  preprocessing/               ground fitting, registration
+  utils/pcap_reader.py         dual-LiDAR pcap reading and time alignment (with a timestamp index cache)
+  utils/pcap_pairs.py          pairs pcaps of the two LiDARs by the times in their file names
+  utils/reliability.py         per-point reliability model
+  utils/layout.py              directory conventions: derives every raw/ and output/ path from --day
+  data_collection/             pcap recording scripts (ROS / Ouster SDK)
 docs/DESIGN.md             design decisions, parameters, measurements, known issues (Chinese)
 NEW_DAY_GUIDE.md           step-by-step guide for processing a new day (Chinese)
 ```

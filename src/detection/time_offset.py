@@ -22,7 +22,7 @@ from tqdm import tqdm
 from ouster.sdk import client, pcap
 
 from src.utils.io import transform_pcd
-from src.detection.pretrained import PretrainedDetector, transform_boxes, bev_iou, resolve_openpcdet_root
+from src.detection import PretrainedDetector, transform_boxes, bev_iou, resolve_openpcdet_root
 from src.utils.pcap_reader import parse_pcap_filename
 
 INPUT_COLUMNS = ['x', 'y', 'z', 'range', 'reflectivity', 'near_ir']

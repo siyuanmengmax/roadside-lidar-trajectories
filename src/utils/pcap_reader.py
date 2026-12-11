@@ -2,7 +2,7 @@
 产出时间对齐的 (source, target) 帧对。
 
 DualLidarPcapReader 原本放在旧流程的 pipeline_h5_blosc.py 里，CachedDualLidarPcapReader
-原本放在 detect_pair.py 里，原样搬过来，让配准、检测、偏移估计、底图生成
+原本放在 src/detection/pair_pipeline.py 里，原样搬过来，让配准、检测、偏移估计、底图生成
 共用同一个读取器，而不必导入旧流程或检测模型。
 """
 
