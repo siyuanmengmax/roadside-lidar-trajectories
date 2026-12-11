@@ -2,9 +2,15 @@
 
 输入：<name>.csv 或 <name>.h5（bboxes 组），二者schema一致
 输出：<name>_tracks.csv，每行是某帧某条轨迹的状态，含速度估计（SSM 需要）
+
+两种用法：
+  --input <name>.csv      跟踪单个文件，打印详细统计
+  --input_dir <目录>       跟踪目录下所有检测CSV（跳过 *_tracks.csv），已有
+                           _tracks.csv 的默认跳过，加 --overwrite 重跑
 """
 
 import os
+import glob
 import argparse
 
 import numpy as np
@@ -45,11 +51,19 @@ def load_detections(path):
     return df
 
 
-def main(args):
-    print(f"\n加载检测结果: {args.input}")
-    df = load_detections(args.input)
+def default_output_path(input_path):
+    root, _ = os.path.splitext(input_path)
+    return root + '_tracks.csv'
+
+
+def track_file(input_path, args, verbose=True):
+    """跟踪单个检测文件。返回轨迹 DataFrame（没有轨迹时为 None）和帧数"""
+    if verbose:
+        print(f"\n加载检测结果: {input_path}")
+    df = load_detections(input_path)
     frame_ids = sorted(df['frame_id'].unique())
-    print(f"  {len(df)} 个检测框, {len(frame_ids)} 帧")
+    if verbose:
+        print(f"  {len(df)} 个检测框, {len(frame_ids)} 帧")
 
     frame_names = {}
     if 'frame_name' in df.columns:
@@ -68,7 +82,7 @@ def main(args):
     grouped = {fid: g for fid, g in df.groupby('frame_id')}
     records = []
 
-    for fid in tqdm(frame_ids, desc="跟踪"):
+    for fid in tqdm(frame_ids, desc="跟踪", disable=not verbose):
         g = grouped[fid]
         # OpenPCDet 框格式是 [x,y,z,dx,dy,dz,heading]，CSV里 l=dx, w=dy, h=dz
         boxes = g[['x', 'y', 'z', 'l', 'w', 'h', 'yaw']].to_numpy(np.float32)
@@ -101,11 +115,60 @@ def main(args):
             })
 
     if not records:
+        return None, len(frame_ids)
+    return pd.DataFrame(records), len(frame_ids)
+
+
+def find_detection_csvs(input_dir):
+    """目录下的检测CSV：排除跟踪输出 *_tracks.csv"""
+    paths = sorted(glob.glob(os.path.join(input_dir, '*.csv')))
+    return [p for p in paths if not p.endswith('_tracks.csv')]
+
+
+def run_batch(args):
+    inputs = find_detection_csvs(args.input_dir)
+    if not inputs:
+        print(f"{args.input_dir} 下没有找到检测CSV")
+        return
+
+    todo = [p for p in inputs if args.overwrite or not os.path.exists(default_output_path(p))]
+    print(f"\n{args.input_dir}: 共 {len(inputs)} 个检测文件，"
+          f"{len(inputs) - len(todo)} 个已有轨迹跳过，待跟踪 {len(todo)} 个")
+
+    failed = []
+    total_tracks = 0
+    for path in tqdm(todo, desc="跟踪文件"):
+        name = os.path.basename(path)
+        try:
+            out, n_frames = track_file(path, args, verbose=False)
+        except Exception as e:
+            tqdm.write(f"  失败 {name}: {e}")
+            failed.append(name)
+            continue
+        if out is None:
+            tqdm.write(f"  {name}: {n_frames} 帧，没有已确认轨迹")
+            continue
+        out.to_csv(default_output_path(path), index=False)
+        n = out['track_id'].nunique()
+        total_tracks += n
+        tqdm.write(f"  {name}: {n_frames} 帧，{n} 条轨迹")
+
+    print(f"\n完成 {len(todo) - len(failed)}/{len(todo)} 个文件，共 {total_tracks} 条轨迹")
+    if failed:
+        print(f"失败 {len(failed)} 个: {failed}")
+
+
+def main(args):
+    if args.input_dir:
+        run_batch(args)
+        return
+
+    out, n_frames = track_file(args.input, args)
+    if out is None:
         print("没有产生任何已确认轨迹")
         return
 
-    out = pd.DataFrame(records)
-    output_path = args.output or args.input.replace('.csv', '_tracks.csv').replace('.h5', '_tracks.csv')
+    output_path = args.output or default_output_path(args.input)
     out.to_csv(output_path, index=False)
 
     lengths = out.groupby('track_id').size()
@@ -116,7 +179,7 @@ def main(args):
     print(f"轨迹条数: {out['track_id'].nunique()}")
     print(f"轨迹点数: {len(out)}")
     print(f"轨迹长度 中位数/均值/最长: {lengths.median():.0f} / {lengths.mean():.1f} / {lengths.max()}")
-    print(f"平均每帧活跃轨迹: {len(out)/len(frame_ids):.1f}")
+    print(f"平均每帧活跃轨迹: {len(out)/n_frames:.1f}")
 
     per_class = out.groupby('class_name')['track_id'].nunique().sort_values(ascending=False)
     print("\n按类别的轨迹数:")
@@ -132,8 +195,13 @@ def main(args):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="基于检测框的轻量3D多目标跟踪")
-    parser.add_argument("--input", required=True, help="检测结果 .csv 或 .h5")
-    parser.add_argument("--output", default=None, help="输出轨迹CSV，默认 <input>_tracks.csv")
+    src = parser.add_mutually_exclusive_group(required=True)
+    src.add_argument("--input", help="单个检测结果 .csv 或 .h5")
+    src.add_argument("--input_dir", help="批量模式：跟踪该目录下所有检测CSV")
+    parser.add_argument("--output", default=None,
+                        help="输出轨迹CSV，默认 <input>_tracks.csv（仅单文件模式）")
+    parser.add_argument("--overwrite", action='store_true',
+                        help="批量模式下重跑已有 _tracks.csv 的文件")
     parser.add_argument("--input_hz", type=float, default=10, help="检测结果的帧率")
 
     parser.add_argument("--iou_thresh", type=float, default=0.1)
@@ -149,4 +217,7 @@ if __name__ == "__main__":
                         help="只允许双雷达一致的检测起新轨迹。本项目source雷达视野受遮挡，"
                              "双雷达一致率仅约8%%，开启会大量丢目标，默认关闭")
 
-    main(parser.parse_args())
+    args = parser.parse_args()
+    if args.input_dir and args.output:
+        parser.error("--output 只能用于单文件模式 --input")
+    main(args)

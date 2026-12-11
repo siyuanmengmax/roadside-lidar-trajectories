@@ -235,12 +235,24 @@ bin/day2/background.npy          ← 两张拼接后的底图（可视化脚本�
 `background_target.npy` / `background.npy` 分别画出来对比。拼接后建筑轮廓出现
 重影、错位，说明步骤1的配准有问题。
 
-### 3.2 跟踪 + 视频
+### 3.2 跟踪（全部文件）+ 视频（逐个文件）
 
 ```bash
-# 轻量bbox跟踪，生成 <name>_tracks.csv
-python tracking_pretrained.py --input bin/day2/pretrained/OS-1-128_122211001621_1024x20_20250918_071456946753.csv
+# 跟踪：一条命令处理 pretrained/ 下所有检测结果，每个 <name>.csv 生成 <name>_tracks.csv
+python tracking_pretrained.py --input_dir bin/day2/pretrained
+```
 
+跟踪只用CPU，不占GPU：半小时左右的一对数据约1–2分钟，day2 全天66对实测约45分钟。它会
+占满多个CPU核，而批量检测的瓶颈正好是CPU解码pcap，所以最好等检测跑完再跟踪；同时跑
+不会出错，只是两边都变慢。
+已经有 `_tracks.csv` 的文件会自动跳过，所以检测跑到一半时先跟踪一遍、检测全部跑完
+再执行同一条命令，就只会补上新完成的那些。改了跟踪参数想全部重跑，加 `--overwrite`。
+只想跟踪单个文件，用 `--input bin/day2/pretrained/<name>.csv`，会打印更详细的统计
+（每类轨迹数、中位速度等）。
+
+视频一次生成一个文件，挑想看的那一对：
+
+```bash
 # 轨迹视频（框 + 轨迹ID + 尾迹 + 速度），输出 <name>_tracks_bev.mp4
 python visualize_tracks_bev.py \
   --tracks_csv bin/day2/pretrained/OS-1-128_122211001621_1024x20_20250918_071456946753_tracks.csv \
@@ -271,6 +283,27 @@ python visualize_bev.py \
 只有一个进程在用GPU之后，检查 `bin/day2/pretrained/` 里是否有异常偏小的 `.h5`
 文件（正常几十到几百MB，几KB的是崩溃留下的残留），删掉后重新跑同一条批处理命令
 即可（自动跳过已完成的对，只会重跑没跑完的）。
+
+**视频里两台雷达重叠的区域，同一辆车/同一个人变成了一前一后两个框**
+几乎都是这一对用的时间偏移不对：两台雷达看到的是不同时刻的同一个目标，位置错开，
+融合时匹配不上，就成了两个单雷达框（运动的目标才会错开，停着的不会）。排查步骤：
+
+1. 看这个h5当初用的偏移：
+   `python -c "import h5py,hdf5plugin; print(h5py.File('bin/day2/pretrained/<name>.h5','r').attrs['time_offset_us'])"`
+2. 和 `bin/day2/offsets/<name>_offset.json` 里的估计值、前后相邻几对的偏移比一比。
+   重新跑一遍同一条批处理命令也行：已存在的h5如果和当前该用的偏移差超过50ms，会打印
+   `警告: 这个h5用的时间偏移是 ...`，最后汇总列出。
+3. 不确定哪个偏移对，就用 `pipeline_pretrained.py --time_offset_us <候选值>` 把这一对
+   用几个候选偏移各跑一遍（输出到临时目录），比较CSV里 `num_sensors == 2` 的比例：
+   偏移对了，这个比例明显最高（day2 正常是 20–30%），重复框最少。
+4. 确定之后，在这一对的 offset json 里加一行 `"override_us": <微秒>`（可再加一行
+   `"override_note"` 写明依据），删掉旧的 h5/csv/_tracks.csv/视频，重跑批处理命令。
+   有 `override_us` 的对，批处理一律用这个值，`--force_offset` 也不会覆盖它。
+
+day2 实际遇到过：071456946753 这一对的h5是用旧默认值0.9s跑的（应为+0.52s），重叠区
+大量车辆被拆成两个，已按上面的步骤修好，旧文件备份在 `bin/day2/_stale_071456_offset0.9s/`。
+短pcap对尤其要留意：配对帧不到25帧时自动估计会被判"不可信"改用插值，而插值不一定准
+（这一对插值得 +0.224s，正确值是 +0.52s）。
 
 **磁盘空间不够**
 一天数据的输出大概是50-60GB。开跑前 `df -h` 确认磁盘够用，跑到一半没盘的话进程

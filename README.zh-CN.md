@@ -69,7 +69,7 @@ python extract_background.py --h5 bin/day2/pretrained/<name>.h5 \
   --source_ground_matrix_path bin/day2/source_ground_matrix.npy \
   --target_ground_matrix_path bin/day2/target_ground_matrix.npy \
   --cache_dir bin/day2/ts_cache --output bin/day2/background.npy
-python tracking_pretrained.py --input bin/day2/pretrained/<name>.csv
+python tracking_pretrained.py --input_dir bin/day2/pretrained     # 一次跟踪全部文件
 python visualize_tracks_bev.py --tracks_csv bin/day2/pretrained/<name>_tracks.csv \
   --input_h5 bin/day2/pretrained/<name>.h5
 ```

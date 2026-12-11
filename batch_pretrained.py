@@ -62,9 +62,19 @@ def estimate_offsets_for(pairs, args):
         # 拿文件起始时刻会重复，插值退化
         pair_time[name] = (pair_start + (pair_end - pair_start) / 2).timestamp()
 
-        if os.path.exists(cache) and not args.force_offset:
+        payload = None
+        if os.path.exists(cache):
             with open(cache) as f:
                 payload = json.load(f)
+        if payload and 'override_us' in payload:
+            # 人工核实过的偏移（见 NEW_DAY_GUIDE.md 常见问题），优先于自动估计和插值，
+            # --force_offset 也不会覆盖它
+            estimates[name] = (int(payload['override_us']), 0.0, True)
+            print(f"[{i}/{len(pairs)}] {name}: "
+                  f"{payload['override_us']/1e6:+.3f}s (人工指定 override_us)")
+            continue
+
+        if payload is not None and not args.force_offset:
             if payload.get('mode') == 'failed':
                 estimates[name] = (None, 0.0, False)
                 print(f"[{i}/{len(pairs)}] {name}: 之前估计失败（缓存），跳过重试 "
@@ -235,12 +245,46 @@ def build_cli_args(one_file, two_file, output_h5_path, args, offset=None):
     ]
 
 
+OFFSET_MISMATCH_US = 50000   # 一个target帧周期；差得比这还多，说明h5不是用当前偏移跑的
+
+
+def warn_if_stale(output_h5_path, offset):
+    """跳过已存在的h5时，核对它当初用的时间偏移和现在解析出的偏移是否一致。
+
+    曾出现过一个h5是用旧默认值0.9s跑的（早于 --auto_offset），因为文件已存在一直被
+    跳过，结果重叠区每辆车都被拆成两个框。返回 True 表示不一致。
+    """
+    if not offset:
+        return False
+    try:
+        import h5py
+        import hdf5plugin  # noqa: F401
+        with h5py.File(output_h5_path, 'r') as f:
+            used = int(f.attrs['time_offset_us'])
+    except Exception:
+        return False
+    want = int(offset[0])
+    if abs(used - want) <= OFFSET_MISMATCH_US:
+        return False
+    print(f"  警告: 这个h5用的时间偏移是 {used/1e6:+.3f}s，当前应为 {want/1e6:+.3f}s。"
+          f"删掉它重跑（或加 --force）才会用新偏移")
+    return True
+
+
+def report_stale(stale):
+    if stale:
+        print(f"\n注意: {len(stale)} 个已存在的h5与当前时间偏移不一致（见上面的警告）:")
+        for n in stale:
+            print(f"  {n}")
+
+
 def run_in_process(pairs, args, offsets=None):
     """在当前进程里跑完所有文件对 —— 模型只加载一次，省掉每对约20秒的初始化。"""
     import pipeline_pretrained
 
     parser = pipeline_pretrained.build_parser()
     success = failed = skipped = 0
+    stale = []
 
     for i, (one_file, two_file, _, _) in enumerate(pairs, 1):
         output_filename = get_output_filename(one_file, two_file)
@@ -249,6 +293,8 @@ def run_in_process(pairs, args, offsets=None):
         if os.path.exists(output_h5_path) and not args.force:
             print(f"\n[{i}/{len(pairs)}] 跳过（已存在）: {output_filename}")
             skipped += 1
+            if warn_if_stale(output_h5_path, (offsets or {}).get(output_filename)):
+                stale.append(output_filename)
             continue
 
         print(f"\n{'='*70}")
@@ -273,12 +319,14 @@ def run_in_process(pairs, args, offsets=None):
             traceback.print_exc()
             failed += 1
 
+    report_stale(stale)
     return success, failed, skipped
 
 
 def run_subprocess(pairs, args, offsets=None):
     """逐对起独立子进程 —— 慢一些，但单对崩溃不会影响整批。"""
     success = failed = skipped = 0
+    stale = []
 
     for i, (one_file, two_file, _, _) in enumerate(pairs, 1):
         output_filename = get_output_filename(one_file, two_file)
@@ -287,6 +335,8 @@ def run_subprocess(pairs, args, offsets=None):
         if os.path.exists(output_h5_path) and not args.force:
             print(f"\n[{i}/{len(pairs)}] 跳过（已存在）: {output_filename}")
             skipped += 1
+            if warn_if_stale(output_h5_path, (offsets or {}).get(output_filename)):
+                stale.append(output_filename)
             continue
 
         print(f"\n{'='*70}")
@@ -307,6 +357,7 @@ def run_subprocess(pairs, args, offsets=None):
             print(f"  处理失败: {e}")
             failed += 1
 
+    report_stale(stale)
     return success, failed, skipped
 
 
