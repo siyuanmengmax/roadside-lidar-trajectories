@@ -54,34 +54,40 @@ at import time, so OpenPCDet itself needs no changes.
 
 ## Quick start
 
-Replace `day2` with the directory name of the recording day. Pcap files from the two
-LiDARs go in `pcap/<day>/one/` (source) and `pcap/<day>/two/` (target), each with its
-`.json` metadata file and original file name.
+Each recording day gets its own directories named by date: pcap files from the two
+LiDARs go in `pcap/<date>/one/` (source) and `pcap/<date>/two/` (target), each with its
+`.json` metadata file and original file name. Outputs go in `bin/<date>/`.
 
 ```bash
-# 1. Registration: picks a pcap pair automatically, decodes one frame,
-#    and opens Open3D windows for visual confirmation
-python registration.py --source_folder pcap/day2/one --target_folder pcap/day2/two \
-  --output_folder_path bin/day2 --cache_dir bin/day2/ts_cache
+DAY=2025-09-18
 
-# 2. Batch detection (try --limit 2 first; run the full day under nohup)
-python batch_pretrained.py --source_folder pcap/day2/one --target_folder pcap/day2/two \
-  --merge_matrix_path bin/day2/merge_matrix.npy \
-  --source_ground_matrix_path bin/day2/source_ground_matrix.npy \
-  --target_ground_matrix_path bin/day2/target_ground_matrix.npy \
-  --output_folder bin/day2/pretrained --cache_dir bin/day2/ts_cache \
-  --offset_dir bin/day2/offsets --auto_offset --yes
+# 1. Registration: picks a pcap pair automatically, decodes one frame, and opens
+#    Open3D windows for visual confirmation. --angle/--x_offset/--y_offset are the
+#    initial guess; if the clouds do not line up, change them and re-run with --redo
+python registration.py --source_folder pcap/$DAY/one --target_folder pcap/$DAY/two \
+  --output_folder_path bin/$DAY --cache_dir bin/$DAY/ts_cache \
+  --angle 140 --x_offset 1 --y_offset 12
 
-# 3. Background map for the day (one per day) → tracking → video
-python extract_background.py --h5 bin/day2/pretrained/<name>.h5 \
-  --source_folder pcap/day2/one --target_folder pcap/day2/two \
-  --merge_matrix_path bin/day2/merge_matrix.npy \
-  --source_ground_matrix_path bin/day2/source_ground_matrix.npy \
-  --target_ground_matrix_path bin/day2/target_ground_matrix.npy \
-  --cache_dir bin/day2/ts_cache --output bin/day2/background.npy
-python tracking_pretrained.py --input_dir bin/day2/pretrained     # all files at once
-python visualize_tracks_bev.py --tracks_csv bin/day2/pretrained/<name>_tracks.csv \
-  --input_h5 bin/day2/pretrained/<name>.h5
+# 2. Batch detection (try --limit 2 first)
+python batch_pretrained.py --source_folder pcap/$DAY/one --target_folder pcap/$DAY/two \
+  --merge_matrix_path bin/$DAY/merge_matrix.npy \
+  --source_ground_matrix_path bin/$DAY/source_ground_matrix.npy \
+  --target_ground_matrix_path bin/$DAY/target_ground_matrix.npy \
+  --output_folder bin/$DAY/pretrained --cache_dir bin/$DAY/ts_cache \
+  --offset_dir bin/$DAY/offsets --auto_offset --yes
+
+# 3. Tracking, for every detection file at once
+python tracking_pretrained.py --input_dir bin/$DAY/pretrained
+
+# 4. (optional) background map for the day (one per day) -> video (one file at a time)
+python extract_background.py --h5 bin/$DAY/pretrained/<name>.h5 \
+  --source_folder pcap/$DAY/one --target_folder pcap/$DAY/two \
+  --merge_matrix_path bin/$DAY/merge_matrix.npy \
+  --source_ground_matrix_path bin/$DAY/source_ground_matrix.npy \
+  --target_ground_matrix_path bin/$DAY/target_ground_matrix.npy \
+  --cache_dir bin/$DAY/ts_cache --output bin/$DAY/background.npy
+python visualize_tracks_bev.py --tracks_csv bin/$DAY/pretrained/<name>_tracks.csv \
+  --input_h5 bin/$DAY/pretrained/<name>.h5
 ```
 
 Pairs that are already processed are skipped, so an interrupted batch run resumes by

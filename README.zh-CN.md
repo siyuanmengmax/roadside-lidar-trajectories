@@ -46,32 +46,40 @@ conda activate <你的环境名>   # 重新激活后生效
 
 ## 快速开始
 
-处理一天数据的完整步骤（目录约定、配准弹窗怎么判断、断点续跑、常见报错）都在
-**[NEW_DAY_GUIDE.md](NEW_DAY_GUIDE.md)**。下面是命令的骨架，`day2` 换成实际的日期目录：
+处理一天数据的完整步骤（目录约定、每个输出文件的说明、配准弹窗怎么判断、断点续跑、
+常见报错）都在 **[NEW_DAY_GUIDE.md](NEW_DAY_GUIDE.md)**。每天的数据按录制日期放：
+`pcap/<日期>/one/`（source 雷达）和 `pcap/<日期>/two/`（target 雷达），pcap 和对应的
+`.json` 保持原始文件名。下面是命令的骨架：
 
 ```bash
-# 1. 配准：自动挑一对 pcap、取一帧，弹出 Open3D 窗口人工确认
-python registration.py --source_folder pcap/day2/one --target_folder pcap/day2/two \
-  --output_folder_path bin/day2 --cache_dir bin/day2/ts_cache
+DAY=2025-09-18
 
-# 2. 批量检测（先 --limit 2 试跑；全量建议 nohup 挂后台）
-python batch_pretrained.py --source_folder pcap/day2/one --target_folder pcap/day2/two \
-  --merge_matrix_path bin/day2/merge_matrix.npy \
-  --source_ground_matrix_path bin/day2/source_ground_matrix.npy \
-  --target_ground_matrix_path bin/day2/target_ground_matrix.npy \
-  --output_folder bin/day2/pretrained --cache_dir bin/day2/ts_cache \
-  --offset_dir bin/day2/offsets --auto_offset --yes
+# 1. 配准：自动挑一对 pcap、取一帧，弹出 Open3D 窗口人工确认。
+#    --angle/--x_offset/--y_offset 是初始猜测，对不上就改数字并加 --redo 重跑
+python registration.py --source_folder pcap/$DAY/one --target_folder pcap/$DAY/two \
+  --output_folder_path bin/$DAY --cache_dir bin/$DAY/ts_cache \
+  --angle 140 --x_offset 1 --y_offset 12
 
-# 3. 当天背景底图（一天一张） → 跟踪 → 视频
-python extract_background.py --h5 bin/day2/pretrained/<name>.h5 \
-  --source_folder pcap/day2/one --target_folder pcap/day2/two \
-  --merge_matrix_path bin/day2/merge_matrix.npy \
-  --source_ground_matrix_path bin/day2/source_ground_matrix.npy \
-  --target_ground_matrix_path bin/day2/target_ground_matrix.npy \
-  --cache_dir bin/day2/ts_cache --output bin/day2/background.npy
-python tracking_pretrained.py --input_dir bin/day2/pretrained     # 一次跟踪全部文件
-python visualize_tracks_bev.py --tracks_csv bin/day2/pretrained/<name>_tracks.csv \
-  --input_h5 bin/day2/pretrained/<name>.h5
+# 2. 批量检测（先加 --limit 2 试跑）
+python batch_pretrained.py --source_folder pcap/$DAY/one --target_folder pcap/$DAY/two \
+  --merge_matrix_path bin/$DAY/merge_matrix.npy \
+  --source_ground_matrix_path bin/$DAY/source_ground_matrix.npy \
+  --target_ground_matrix_path bin/$DAY/target_ground_matrix.npy \
+  --output_folder bin/$DAY/pretrained --cache_dir bin/$DAY/ts_cache \
+  --offset_dir bin/$DAY/offsets --auto_offset --yes
+
+# 3. 跟踪：一次处理全部检测结果
+python tracking_pretrained.py --input_dir bin/$DAY/pretrained
+
+# 4.（可选）当天背景底图（一天一张）→ 视频（一次一个文件）
+python extract_background.py --h5 bin/$DAY/pretrained/<name>.h5 \
+  --source_folder pcap/$DAY/one --target_folder pcap/$DAY/two \
+  --merge_matrix_path bin/$DAY/merge_matrix.npy \
+  --source_ground_matrix_path bin/$DAY/source_ground_matrix.npy \
+  --target_ground_matrix_path bin/$DAY/target_ground_matrix.npy \
+  --cache_dir bin/$DAY/ts_cache --output bin/$DAY/background.npy
+python visualize_tracks_bev.py --tracks_csv bin/$DAY/pretrained/<name>_tracks.csv \
+  --input_h5 bin/$DAY/pretrained/<name>.h5
 ```
 
 两条硬性要求：
